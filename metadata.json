@@ -1,0 +1,6 @@
+{
+  "name": "Recipe Book",
+  "description": "A recipe book application to manage and organize recipes with ingredient lists and real-time updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

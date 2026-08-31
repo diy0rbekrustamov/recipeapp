@@ -1,137 +1,227 @@
-import React, { useEffect, useState } from "react";
+import { useState, useEffect } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
-import { Container } from "react-bootstrap";
-import Sidebar from "./Components/Sidebar";
+import { ToastContainer, toast } from "react-toastify";
+
+import "react-toastify/dist/ReactToastify.css";
+import confetti from "canvas-confetti";
+
+import Root from "./routes/Root";
 import Content from "./Components/Content";
-import Modal from "./Components/Modal";
-import { useLocation, useParams } from "react-router-dom";
+import EmptyState from "./Components/EmptyState";
+import RecipeModal from "./Components/RecipeModal";
+import DeleteConfirmModal from "./Components/DeleteConfirmModal";
 
 import {
   getRecipes,
-  addRecipe,
-  updateRecipe,
-  deleteRecipe,
+  addRecipe as addRecipeToStorage,
+  updateRecipe as updateRecipeInStorage,
+  deleteRecipe as deleteRecipeFromStorage,
 } from "./firebase-config";
-import "./App.css";
-import Root from "./routes/Root";
-import "react-toastify/dist/ReactToastify.css";
 
-const App = () => {
+function App() {
   const [recipes, setRecipes] = useState([]);
-  const [selectedRecipe, setSelectedRecipe] = useState(null);
-  const { id } = useParams();
+  const [isLoading, setIsLoading] = useState(true);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [recipeToEdit, setRecipeToEdit] = useState(null);
+  const [recipeToDelete, setRecipeToDelete] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Fetch initial recipes
   useEffect(() => {
-    const button = document.getElementById("toggleButton");
-    const offcanvasElement = document.getElementById("offcanvasSidebar");
-
-    const isMobile = window.innerWidth < 768;
-    const isHome = !id; // useParams dan olingan id yo‘q bo‘lsa, ya'ni / sahifada bo‘lsa
-
-    if (button && isMobile) {
-      button.removeAttribute("disabled");
-      button.setAttribute("data-bs-toggle", "offcanvas");
-      button.setAttribute("data-bs-target", "#offcanvasSidebar");
-    }
-
-    // Faqat mobilda va root sahifada offcanvasni avtomatik ochish
-    if (isMobile && isHome && offcanvasElement) {
-      const bsOffcanvas = new window.bootstrap.Offcanvas(offcanvasElement);
-      bsOffcanvas.show();
-    }
-  }, []);
-
-  useEffect(() => {
-    const fetchRecipes = async () => {
+    const fetchAll = async () => {
       try {
-        const fetchedRecipes = await getRecipes();
-        setRecipes(fetchedRecipes);
-      } catch (error) {
-        console.error(error.message);
+        setIsLoading(true);
+        const data = await getRecipes();
+        setRecipes(data);
+      } catch (err) {
+        console.error("Failed to load recipes:", err);
+      } finally {
+        setIsLoading(false);
       }
     };
-    fetchRecipes();
+    fetchAll();
   }, []);
 
-  const handleAddRecipe = async (name) => {
-    try {
-      await addRecipe(name);
-      const fetchedRecipes = await getRecipes();
-      setRecipes(fetchedRecipes);
-    } catch (error) {
-      console.error(error.message);
-    }
+  const handleOpenAddModal = () => {
+    setRecipeToEdit(null);
+    setIsModalOpen(true);
   };
 
-  const handleSaveRecipe = async (recipe) => {
+  const handleOpenEditModal = (recipe) => {
+    setRecipeToEdit(recipe);
+    setIsModalOpen(true);
+  };
+
+  const handleSaveRecipe = async (recipeData) => {
     try {
-      if (!recipe.id) {
-        throw new Error("Recipe ID is required for saving.");
+      if (recipeData.id) {
+        // Edit existing
+        await updateRecipeInStorage(recipeData.id, recipeData);
+        setRecipes((prev) =>
+          prev.map((r) => (r.id === recipeData.id ? { ...r, ...recipeData } : r))
+        );
+        toast.success(`"${recipeData.name}" updated successfully! ✨`);
+      } else {
+        // Create new
+        const created = await addRecipeToStorage(recipeData);
+        setRecipes((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
+        toast.success(`"${created.name}" added to your recipe book! 👨‍🍳🎉`);
+        
+        try {
+          confetti({
+            particleCount: 60,
+            spread: 60,
+            origin: { y: 0.6 },
+            colors: ["#d85f43", "#c59a63", "#10b981"],
+          });
+        } catch (e) {
+          console.warn("Confetti error", e);
+        }
       }
-
-      await updateRecipe(recipe.id, recipe);
-      const fetchedRecipes = await getRecipes();
-      setRecipes(fetchedRecipes);
-      setSelectedRecipe(recipe);
-    } catch (error) {
-      console.error(error.message);
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to save recipe.");
     }
   };
 
-  const handleDeleteRecipe = async (recipeId) => {
+  const handleRequestDeleteRecipe = (recipeOrId) => {
+    if (!recipeOrId) return;
+    if (typeof recipeOrId === "object" && recipeOrId !== null) {
+      setRecipeToDelete(recipeOrId);
+    } else {
+      const found = recipes.find((r) => String(r.id) === String(recipeOrId));
+      if (found) {
+        setRecipeToDelete(found);
+      } else {
+        setRecipeToDelete({ id: recipeOrId, name: "Tanlangan retsept" });
+      }
+    }
+  };
+
+  const handleConfirmDelete = async (id) => {
     try {
-      await deleteRecipe(recipeId);
-      const fetchedRecipes = await getRecipes();
-      setRecipes(fetchedRecipes);
-      setSelectedRecipe(null);
-    } catch (error) {
-      console.error("Error saving recipe:", error.message);
+      setIsDeleting(true);
+      await deleteRecipeFromStorage(id);
+      setRecipes((prev) => prev.filter((r) => String(r.id) !== String(id)));
+      toast.success("Retsept muvaffaqiyatli o'chirildi! 🗑️");
+      setRecipeToDelete(null);
+
+      // If user is currently viewing the deleted recipe, navigate to homepage
+      if (window.location.pathname.includes(`/recipe/${id}`)) {
+        window.history.pushState(null, "", "/");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      }
+    } catch (err) {
+      console.error("Delete error:", err);
+      toast.error("Retseptni o'chirishda xatolik yuz berdi");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
+  const handleToggleFavorite = async (id) => {
+    const recipe = recipes.find((r) => r.id === id);
+    if (!recipe) return;
+    const nextFavorite = !recipe.favorite;
+    await updateRecipeInStorage(id, { favorite: nextFavorite });
+    setRecipes((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, favorite: nextFavorite } : r))
+    );
+  };
+
+  // Build router
   const router = createBrowserRouter([
     {
       path: "/",
-      element: <Root handleAddRecipe={handleAddRecipe} recipes={recipes} />,
+      element: (
+        <Root
+          recipes={recipes}
+          onOpenAddModal={handleOpenAddModal}
+          handleDeleteRecipe={handleRequestDeleteRecipe}
+          onRequestDeleteRecipe={handleRequestDeleteRecipe}
+          onToggleFavorite={handleToggleFavorite}
+        />
+      ),
       children: [
         {
-          index: true, // bu `/` ni bildiradi
+          index: true,
           element: (
-            <>
-              <div class="flex-grow bg-gray-100 p-6">
-                <div class="mt-8 text-center text-gray-500">
-                  <h2 class="text-2xl font-semibold text-gray-700 mb-4">
-                    Select a Recipe
-                  </h2>
-                  <p>Choose a recipe from the sidebar or create a new one</p>
-                </div>
-              </div>
-            </>
-          ), // bu komponent "Select a Recipe" ni ko‘rsatadi
-        },
-        {
-          path: "/recipe/:id",
-          element: (
-            <Content
+            <EmptyState
               recipes={recipes}
-              selectedRecipe={selectedRecipe}
-              saveRecipe={handleSaveRecipe}
-              deleteRecipe={handleDeleteRecipe}
+              onOpenAddModal={handleOpenAddModal}
+              onToggleFavorite={handleToggleFavorite}
+              onRequestDeleteRecipe={handleRequestDeleteRecipe}
             />
           ),
         },
-        // {
-        //   path: "/add-recipe",
-        //   element: <Modal addRecipe={handleAddRecipe} />,
-        // },
+        {
+          path: "recipe/:id",
+          element: (
+            <Content
+              recipes={recipes}
+              saveRecipe={handleSaveRecipe}
+              deleteRecipe={handleRequestDeleteRecipe}
+              onRequestDeleteRecipe={handleRequestDeleteRecipe}
+              onOpenEditModal={handleOpenEditModal}
+              onToggleFavorite={handleToggleFavorite}
+            />
+          ),
+        },
       ],
     },
   ]);
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-warm-50 flex items-center justify-center">
+        <div className="text-center space-y-3 animate-pulse">
+          <div className="w-12 h-12 rounded-2xl bg-amber-200 text-amber-900 mx-auto flex items-center justify-center font-serif text-2xl font-bold">
+            🍽️
+          </div>
+          <p className="text-sm font-bold text-amber-900 font-serif">
+            Opening your Recipe Sanctuary...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <RouterProvider router={router} />
+
+      {/* Global Recipe Add/Edit Modal with Photo Upload */}
+      <RecipeModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onSave={handleSaveRecipe}
+        recipeToEdit={recipeToEdit}
+      />
+
+      {/* Global In-App Delete Confirmation Dialog (Never blocked by iframe sandbox) */}
+      <DeleteConfirmModal
+        isOpen={!!recipeToDelete}
+        recipe={recipeToDelete}
+        onClose={() => setRecipeToDelete(null)}
+        onConfirm={handleConfirmDelete}
+        isDeleting={isDeleting}
+      />
+
+      {/* Toast Notifications */}
+      <ToastContainer
+        position="bottom-right"
+        autoClose={3000}
+        hideProgressBar={false}
+        newestOnTop
+        closeOnClick
+        rtl={false}
+        pauseOnFocusLoss
+        draggable
+        pauseOnHover
+        theme="light"
+      />
     </>
   );
-};
+}
 
 export default App;

@@ -1,43 +1,49 @@
 import { useState } from "react";
 import { Outlet, NavLink, useNavigate, useLocation } from "react-router-dom";
+import {
+  Menu,
+  Plus,
+  ChefHat,
+  Home,
+  BookOpen,
+  Star,
+  LogOut,
+  Search,
+} from "lucide-react";
 import Sidebar from "../Components/Sidebar";
-import { ChefHat, Plus, Menu, BookOpen, Star, Search, UtensilsCrossed } from "lucide-react";
 
 const Root = ({
   recipes = [],
-  onOpenAddModal,
-  handleDeleteRecipe,
-  onRequestDeleteRecipe,
-  onToggleFavorite,
+  currentUser = null,
+  onLogout = () => {},
+  onOpenAddModal = () => {},
+  handleDeleteRecipe = () => {},
+  onRequestDeleteRecipe = () => {},
 }) => {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
-  const onDeleteHandler = onRequestDeleteRecipe || handleDeleteRecipe;
   const favoriteCount = recipes.filter((r) => r.favorite).length;
 
   return (
-    <div className="min-h-screen bg-warm-50 flex flex-col md:flex-row antialiased selection:bg-amber-200 selection:text-amber-950">
-      {/* Mobile Top App Bar (Visible on phones/tablets only) */}
-      <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-amber-200/80 px-4 py-2.5 flex items-center justify-between shadow-xs">
-        <div className="flex items-center gap-2.5">
+    <div className="min-h-screen bg-warm-50/50 flex flex-col md:flex-row text-slate-800 antialiased font-sans selection:bg-amber-200 selection:text-amber-950 max-w-full overflow-x-hidden">
+      {/* Mobile Top App Bar */}
+      <header className="md:hidden flex items-center justify-between px-3.5 py-2.5 bg-white/95 backdrop-blur-md border-b border-amber-100 sticky top-0 z-30 shadow-xs">
+        <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setIsMobileDrawerOpen(true)}
-            className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 transition-colors flex items-center gap-1.5"
-            title="Retseptlar ro'yxati"
+            className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-slate-700 transition-colors flex items-center justify-center min-w-[40px] min-h-[40px]"
+            aria-label="Open navigation drawer"
           >
-            <Menu className="w-5 h-5 text-slate-800" />
-            <span className="text-xs font-bold text-slate-800 bg-amber-200 px-1.5 py-0.2 rounded-full">
-              {recipes.length}
-            </span>
+            <Menu className="w-5 h-5" />
           </button>
-
-          <NavLink to="/" className="flex items-center gap-2 text-slate-800">
+          <NavLink to="/" className="flex items-center gap-1.5">
             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-terracotta-500 to-amber-500 text-white flex items-center justify-center shadow-xs">
               <ChefHat className="w-4 h-4" />
             </div>
-            <span className="font-serif text-base font-bold text-slate-900 tracking-tight">
+            <span className="font-serif text-base font-bold text-slate-900">
               Recipe Book
             </span>
           </NavLink>
@@ -45,96 +51,80 @@ const Root = ({
 
         <div className="flex items-center gap-1.5">
           <button
+            type="button"
             onClick={onOpenAddModal}
-            className="px-3 py-1.5 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 text-white text-xs font-bold shadow-xs transition-all active:scale-95 flex items-center gap-1"
+            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 active:scale-95 text-white font-bold text-xs shadow-xs transition-transform min-h-[38px]"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>+ Add</span>
+            <Plus className="w-4 h-4" />
+            <span>Add</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors min-w-[38px] min-h-[38px] flex items-center justify-center"
+            title="Sign Out"
+          >
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Sidebar Navigation (Desktop & Mobile Drawer) */}
+      {/* Sidebar Component (Desktop persistent + Mobile slide-out drawer) */}
       <Sidebar
         recipes={recipes}
+        currentUser={currentUser}
+        onLogout={onLogout}
         onOpenAddModal={onOpenAddModal}
-        handleDeleteRecipe={onDeleteHandler}
-        onRequestDeleteRecipe={onDeleteHandler}
-        onToggleFavorite={onToggleFavorite}
+        handleDeleteRecipe={handleDeleteRecipe}
+        onRequestDeleteRecipe={onRequestDeleteRecipe}
         isMobileDrawerOpen={isMobileDrawerOpen}
         setIsMobileDrawerOpen={setIsMobileDrawerOpen}
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 min-w-0 flex flex-col pb-20 md:pb-0">
-        <Outlet context={{ setIsMobileDrawerOpen, onOpenAddModal, onRequestDeleteRecipe: onDeleteHandler }} />
+      <main className="flex-1 flex flex-col min-w-0 pb-20 md:pb-8 overflow-y-auto max-w-full">
+        <Outlet />
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Fixed for comfortable thumb use on phones) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-amber-200 px-2 py-1.5 shadow-lg flex items-center justify-around">
-        {/* Home / Overview */}
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-amber-100 py-1.5 px-3 flex items-center justify-around z-30 shadow-lg">
         <button
           onClick={() => navigate("/")}
-          className={`flex flex-col items-center py-1 px-3 rounded-xl transition-all ${
+          className={`flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl transition-colors min-w-[56px] min-h-[44px] justify-center ${
             location.pathname === "/"
               ? "text-terracotta-600 font-bold"
               : "text-slate-500 hover:text-slate-800"
           }`}
         >
-          <BookOpen className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px]">Asosiy</span>
+          <Home className="w-5 h-5" />
+          <span className="text-[10px]">Home</span>
         </button>
 
-        {/* Recipes Drawer Toggle */}
         <button
           onClick={() => setIsMobileDrawerOpen(true)}
-          className={`flex flex-col items-center py-1 px-3 rounded-xl relative transition-all ${
-            isMobileDrawerOpen
-              ? "text-terracotta-600 font-bold"
-              : "text-slate-500 hover:text-slate-800"
-          }`}
+          className="flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl text-slate-500 hover:text-slate-800 transition-colors min-w-[56px] min-h-[44px] justify-center"
         >
-          <UtensilsCrossed className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px]">Retseptlar</span>
-          {recipes.length > 0 && (
-            <span className="absolute top-0.5 right-2 w-4 h-4 rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center">
-              {recipes.length}
-            </span>
-          )}
+          <BookOpen className="w-5 h-5" />
+          <span className="text-[10px]">Recipes ({recipes.length})</span>
         </button>
 
-        {/* Center Prominent Add Button */}
-        <button
-          onClick={onOpenAddModal}
-          className="flex flex-col items-center justify-center -mt-4 w-12 h-12 rounded-full bg-gradient-to-tr from-terracotta-500 to-amber-500 text-white shadow-md active:scale-95 transition-transform"
-          title="Yangi retsept qo'shish"
-        >
-          <Plus className="w-6 h-6 stroke-[2.5]" />
-        </button>
-
-        {/* Search / Drawer */}
         <button
           onClick={() => setIsMobileDrawerOpen(true)}
-          className="flex flex-col items-center py-1 px-3 rounded-xl text-slate-500 hover:text-slate-800 transition-all"
+          className="flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl text-slate-500 hover:text-slate-800 transition-colors min-w-[56px] min-h-[44px] justify-center"
         >
-          <Search className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px]">Qidiruv</span>
+          <Search className="w-5 h-5" />
+          <span className="text-[10px]">Search</span>
         </button>
 
-        {/* Favorites shortcut */}
         <button
           onClick={() => {
-            const fav = recipes.find((r) => r.favorite);
-            if (fav) {
-              navigate(`/recipe/${fav.id}`);
-            } else {
-              setIsMobileDrawerOpen(true);
-            }
+            setIsMobileDrawerOpen(true);
           }}
-          className="flex flex-col items-center py-1 px-3 rounded-xl text-slate-500 hover:text-slate-800 transition-all"
+          className="flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl text-slate-500 hover:text-slate-800 transition-colors min-w-[56px] min-h-[44px] justify-center"
         >
-          <Star className="w-5 h-5 mb-0.5 text-amber-500" />
-          <span className="text-[10px]">Sevimlilar ({favoriteCount})</span>
+          <Star className="w-5 h-5 text-amber-500" />
+          <span className="text-[10px]">Favorites ({favoriteCount})</span>
         </button>
       </nav>
     </div>
@@ -142,4 +132,3 @@ const Root = ({
 };
 
 export default Root;
-

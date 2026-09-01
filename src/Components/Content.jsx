@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
+  ChefHat,
   Clock,
   Flame,
   Users,
@@ -11,118 +12,117 @@ import {
   Check,
   Plus,
   Copy,
-  ChefHat,
-  Lightbulb,
   Sparkles,
-  Timer,
+  Lightbulb,
   ArrowLeft,
+  Timer,
 } from "lucide-react";
-import { toast } from "react-toastify";
 import confetti from "canvas-confetti";
+import { toast } from "react-toastify";
 import KitchenTimer from "./KitchenTimer";
 import { PRESET_PHOTOS } from "../firebase-config";
 
-// Helper function to scale ingredient numbers dynamically
-const scaleIngredientString = (text, baseServings, currentServings) => {
-  if (!text || typeof text !== "string" || !baseServings || baseServings === currentServings) {
-    return text;
-  }
-  const ratio = currentServings / baseServings;
+// Smart helper to scale ingredient quantities numerically
+const scaleIngredientString = (ingredientStr, baseServings = 4, targetServings = 4) => {
+  if (!ingredientStr || typeof ingredientStr !== "string") return "";
+  if (baseServings === targetServings || baseServings <= 0) return ingredientStr;
 
-  // Match numbers and fractions at start or inside text
-  return text.replace(/(\d+(\.\d+)?|\d+\/\d+)/g, (match) => {
-    try {
-      let num = 0;
+  const ratio = targetServings / baseServings;
+
+  return ingredientStr.replace(
+    /^(\d+(?:[.,]\d+)?|\d+\/\d+|\d+\s+\d+\/\d+)/,
+    (match) => {
+      let numericValue = 0;
       if (match.includes("/")) {
-        const [numStr, denStr] = match.split("/");
-        num = parseFloat(numStr) / parseFloat(denStr);
+        const parts = match.trim().split(" ");
+        if (parts.length === 2) {
+          const whole = parseFloat(parts[0]);
+          const fracParts = parts[1].split("/");
+          numericValue = whole + parseFloat(fracParts[0]) / parseFloat(fracParts[1]);
+        } else {
+          const fracParts = match.split("/");
+          numericValue = parseFloat(fracParts[0]) / parseFloat(fracParts[1]);
+        }
       } else {
-        num = parseFloat(match);
+        numericValue = parseFloat(match.replace(",", "."));
       }
-      if (isNaN(num)) return match;
-      const scaled = num * ratio;
-      // Round nicely
-      if (scaled >= 10) return Math.round(scaled).toString();
-      if (Number.isInteger(scaled)) return scaled.toString();
+
+      if (isNaN(numericValue) || numericValue <= 0) return match;
+
+      const scaled = numericValue * ratio;
+      if (Number.isInteger(scaled)) {
+        return scaled.toString();
+      }
       return scaled.toFixed(1).replace(/\.0$/, "");
-    } catch {
-      return match;
     }
-  });
+  );
 };
 
 const Content = ({
   recipes = [],
-  saveRecipe,
-  deleteRecipe,
-  onRequestDeleteRecipe,
-  onOpenEditModal,
+  saveRecipe = () => {},
+  deleteRecipe = () => {},
+  onRequestDeleteRecipe = () => {},
+  onOpenEditModal = () => {},
 }) => {
   const { id } = useParams();
   const navigate = useNavigate();
 
   const onDeleteAction = onRequestDeleteRecipe || deleteRecipe;
+  const currentRecipe = recipes.find((r) => String(r.id) === String(id));
 
-  const [currentRecipe, setCurrentRecipe] = useState(null);
+  const [currentServings, setCurrentServings] = useState(4);
   const [checkedIngredients, setCheckedIngredients] = useState({});
   const [completedSteps, setCompletedSteps] = useState({});
-  const [currentServings, setCurrentServings] = useState(4);
-  const [showTimer, setShowTimer] = useState(false);
-  const [timerMinutes, setTimerMinutes] = useState(15);
-  const [newIngredientInput, setNewIngredientInput] = useState("");
   const [isAddingIngredient, setIsAddingIngredient] = useState(false);
+  const [newIngredientInput, setNewIngredientInput] = useState("");
+  const [showTimer, setShowTimer] = useState(false);
+  const [timerMinutes, setTimerMinutes] = useState(5);
 
+  // Sync state when active recipe changes
   useEffect(() => {
-    const found = recipes.find((r) => r.id === id);
-    if (found) {
-      setCurrentRecipe(found);
-      setCurrentServings(found.servings || 4);
+    if (currentRecipe) {
+      setCurrentServings(currentRecipe.servings || 4);
       setCheckedIngredients({});
       setCompletedSteps({});
-      
-      // Parse cook time for kitchen timer if available
-      if (found.cookTime) {
-        const parsed = parseInt(found.cookTime);
-        if (!isNaN(parsed) && parsed > 0) {
-          setTimerMinutes(parsed);
-        }
-      }
-    } else {
-      setCurrentRecipe(null);
+      setShowTimer(false);
     }
-  }, [id, recipes]);
+  }, [id, currentRecipe]);
 
-  const toggleIngredientCheck = (idx) => {
+  const toggleIngredientCheck = (index) => {
     setCheckedIngredients((prev) => ({
       ...prev,
-      [idx]: !prev[idx],
+      [index]: !prev[index],
     }));
   };
 
-  const toggleStepComplete = (idx) => {
-    setCompletedSteps((prev) => {
-      const next = { ...prev, [idx]: !prev[idx] };
-      // Check if all steps completed
+  const toggleStepComplete = (index) => {
+    const nextStatus = !completedSteps[index];
+    setCompletedSteps((prev) => ({
+      ...prev,
+      [index]: nextStatus,
+    }));
+
+    if (nextStatus) {
       const totalSteps = currentRecipe?.steps?.length || 0;
-      if (totalSteps > 0) {
-        const completedCount = Object.values(next).filter(Boolean).length;
-        if (completedCount === totalSteps) {
-          triggerCelebration();
-        }
+      const willBeCompletedCount =
+        Object.values(completedSteps).filter(Boolean).length + 1;
+
+      if (willBeCompletedCount === totalSteps && totalSteps > 0) {
+        triggerCelebration();
       }
-      return next;
-    });
+    }
   };
 
   const triggerCelebration = () => {
     try {
       confetti({
-        particleCount: 90,
+        particleCount: 100,
         spread: 75,
         origin: { y: 0.6 },
         colors: ["#d85f43", "#c59a63", "#10b981", "#3b82f6", "#ec4899"],
       });
-      toast.success("Taom tayyor bo'ldi! Yoqimli ishtaha! 🍽️✨");
+      toast.success("Dish is ready! Bon appétit! 🍽️✨");
     } catch (e) {
       console.warn("Confetti error", e);
     }
@@ -132,7 +132,7 @@ const Content = ({
     if (!currentRecipe) return;
     const nextStatus = !currentRecipe.favorite;
     saveRecipe({ ...currentRecipe, favorite: nextStatus });
-    toast.info(nextStatus ? "Sevimlilarga qo'shildi! ⭐" : "Sevimlilardan olib tashlandi");
+    toast.info(nextStatus ? "Added to favorites! ⭐" : "Removed from favorites");
   };
 
   const handleDelete = () => {
@@ -149,29 +149,44 @@ const Content = ({
   const handleCopyIngredients = () => {
     if (!currentRecipe || !currentRecipe.ingredients) return;
     const text = currentRecipe.ingredients
-      .map((ing, i) => `${i + 1}. ${scaleIngredientString(typeof ing === "string" ? ing : ing.name, currentRecipe.servings || 4, currentServings)}`)
+      .map(
+        (ing, i) =>
+          `${i + 1}. ${scaleIngredientString(
+            typeof ing === "string" ? ing : ing.name,
+            currentRecipe.servings || 4,
+            currentServings
+          )}`
+      )
       .join("\n");
-    navigator.clipboard.writeText(`🛒 Masalliqlar: ${currentRecipe.name} (${currentServings} Porsiya):\n\n${text}`);
-    toast.success("Masalliqlar nusxalandi! 📋");
+    navigator.clipboard.writeText(
+      `🛒 Ingredients: ${currentRecipe.name} (${currentServings} Servings):\n\n${text}`
+    );
+    toast.success("Ingredients copied to clipboard! 📋");
   };
 
   const handleAddIngredientSubmit = (e) => {
     e.preventDefault();
     if (!newIngredientInput.trim() || !currentRecipe) return;
-    const currentList = Array.isArray(currentRecipe.ingredients) ? currentRecipe.ingredients : [];
+    const currentList = Array.isArray(currentRecipe.ingredients)
+      ? currentRecipe.ingredients
+      : [];
     const updatedIngredients = [...currentList, newIngredientInput.trim()];
     saveRecipe({ ...currentRecipe, ingredients: updatedIngredients });
     setNewIngredientInput("");
     setIsAddingIngredient(false);
-    toast.success("Masalliq qo'shildi!");
+    toast.success("Ingredient added!");
   };
 
   const handleRemoveSingleIngredient = (indexToRemove) => {
     if (!currentRecipe) return;
-    const currentList = Array.isArray(currentRecipe.ingredients) ? currentRecipe.ingredients : [];
-    const updatedIngredients = currentList.filter((_, idx) => idx !== indexToRemove);
+    const currentList = Array.isArray(currentRecipe.ingredients)
+      ? currentRecipe.ingredients
+      : [];
+    const updatedIngredients = currentList.filter(
+      (_, idx) => idx !== indexToRemove
+    );
     saveRecipe({ ...currentRecipe, ingredients: updatedIngredients });
-    toast.info("Masalliq o'chirildi");
+    toast.info("Ingredient removed");
   };
 
   if (!currentRecipe) {
@@ -181,45 +196,47 @@ const Content = ({
           <ChefHat className="w-8 h-8" />
         </div>
         <h3 className="font-serif text-2xl font-bold text-slate-800 mb-2">
-          Retsept topilmadi
+          Recipe Not Found
         </h3>
-        <p className="text-sm text-slate-500 max-w-sm mb-6">
-          Ushbu retsept o&apos;chirilgan yoki ko&apos;chirilgan bo&apos;lishi mumkin. To&apos;plamdan boshqa retseptni tanlang!
+        <p className="text-xs sm:text-sm text-slate-500 max-w-sm mb-6">
+          This recipe might have been deleted or moved. Pick another recipe from your collection!
         </p>
         <button
           onClick={() => navigate("/")}
-          className="px-6 py-2.5 rounded-xl bg-terracotta-500 text-white font-bold text-sm shadow-sm hover:bg-terracotta-600 transition-all"
+          className="px-6 py-2.5 rounded-xl bg-terracotta-500 text-white font-bold text-xs sm:text-sm shadow-xs hover:bg-terracotta-600 transition-all min-h-[44px]"
         >
-          Asosiy sahifaga qaytish
+          Return to Recipe Book
         </button>
       </div>
     );
   }
 
   const baseServings = currentRecipe.servings || 4;
-  const ingredientsList = Array.isArray(currentRecipe.ingredients) ? currentRecipe.ingredients : [];
+  const ingredientsList = Array.isArray(currentRecipe.ingredients)
+    ? currentRecipe.ingredients
+    : [];
   const stepsList = Array.isArray(currentRecipe.steps) ? currentRecipe.steps : [];
   const totalSteps = stepsList.length;
   const completedStepsCount = Object.values(completedSteps).filter(Boolean).length;
-  const stepsProgress = totalSteps > 0 ? Math.round((completedStepsCount / totalSteps) * 100) : 0;
+  const stepsProgress =
+    totalSteps > 0 ? Math.round((completedStepsCount / totalSteps) * 100) : 0;
 
   return (
-    <div className="flex-1 pb-16 pt-3 sm:pt-4 px-3 sm:px-6 md:px-8 max-w-5xl mx-auto space-y-4 sm:space-y-6 animate-pop">
+    <div className="flex-1 pb-16 pt-2 sm:pt-4 px-3 sm:px-6 md:px-8 max-w-5xl mx-auto space-y-4 sm:space-y-6 animate-pop w-full overflow-x-hidden">
       {/* Top Navigation & Action Bar */}
-      <div className="flex items-center justify-between no-print bg-white/90 backdrop-blur-md p-2.5 sm:p-3.5 rounded-2xl border border-amber-100 shadow-soft sticky top-14 md:top-3 z-20">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          {/* Back button for phone */}
+      <div className="flex items-center justify-between no-print bg-white/95 backdrop-blur-md p-2 sm:p-3 rounded-2xl border border-amber-100 shadow-soft sticky top-14 md:top-3 z-20 gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={() => navigate("/")}
-            className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-slate-700 transition-colors flex items-center gap-1 flex-shrink-0"
-            title="Orqaga"
+            className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-slate-700 transition-colors flex items-center gap-1 flex-shrink-0 min-h-[40px]"
+            title="Back to Home"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span className="text-xs font-bold hidden sm:inline">Orqaga</span>
+            <span className="text-xs font-bold hidden sm:inline">Back</span>
           </button>
 
-          <span className="font-serif text-sm sm:text-base font-bold text-slate-800 truncate">
+          <span className="font-serif text-xs sm:text-base font-bold text-slate-800 truncate">
             {currentRecipe.name}
           </span>
         </div>
@@ -228,42 +245,44 @@ const Content = ({
           {/* Favorite Toggle */}
           <button
             onClick={handleFavoriteToggle}
-            className={`p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 min-h-[40px] ${
               currentRecipe.favorite
                 ? "bg-amber-100 text-amber-900 ring-1 ring-amber-400"
                 : "bg-slate-50 text-slate-600 hover:bg-amber-50"
             }`}
-            title="Sevimlilarga qo'shish"
+            title="Toggle favorite"
           >
             <Star
               className={`w-4 h-4 ${
-                currentRecipe.favorite ? "text-amber-500 fill-current" : "text-slate-400"
+                currentRecipe.favorite
+                  ? "text-amber-500 fill-current"
+                  : "text-slate-400"
               }`}
             />
             <span className="hidden md:inline">
-              {currentRecipe.favorite ? "Sevimlilarda" : "Sevimli"}
+              {currentRecipe.favorite ? "Favorited" : "Favorite"}
             </span>
           </button>
 
           {/* Kitchen Timer Button */}
           <button
             onClick={() => setShowTimer(!showTimer)}
-            className={`p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 min-h-[40px] ${
               showTimer
                 ? "bg-terracotta-500 text-white shadow-xs"
                 : "bg-slate-50 text-slate-600 hover:bg-amber-50"
             }`}
-            title="Oshxona taymeri"
+            title="Kitchen Timer"
           >
             <Timer className="w-4 h-4" />
-            <span className="hidden sm:inline">Taymer</span>
+            <span className="hidden sm:inline">Timer</span>
           </button>
 
           {/* Print Button */}
           <button
             onClick={handlePrint}
-            className="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-50 text-slate-600 hover:bg-amber-50 hover:text-slate-800 text-xs font-bold transition-all flex items-center gap-1.5"
-            title="Chop etish"
+            className="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-50 text-slate-600 hover:bg-amber-50 hover:text-slate-800 text-xs font-bold transition-all flex items-center gap-1.5 min-h-[40px]"
+            title="Print Recipe"
           >
             <Printer className="w-4 h-4" />
             <span className="hidden sm:inline">Print</span>
@@ -272,8 +291,8 @@ const Content = ({
           {/* Edit Recipe Button */}
           <button
             onClick={() => onOpenEditModal(currentRecipe)}
-            className="p-2 sm:px-3 sm:py-2 rounded-xl bg-amber-100 text-amber-900 hover:bg-amber-200 text-xs font-bold transition-all flex items-center gap-1.5"
-            title="Tahrirlash"
+            className="p-2 sm:px-3 sm:py-2 rounded-xl bg-amber-100 text-amber-900 hover:bg-amber-200 text-xs font-bold transition-all flex items-center gap-1.5 min-h-[40px]"
+            title="Edit Recipe"
           >
             <Edit3 className="w-4 h-4" />
             <span className="hidden sm:inline">Edit</span>
@@ -282,8 +301,8 @@ const Content = ({
           {/* Delete Button */}
           <button
             onClick={handleDelete}
-            className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-            title="O'chirish"
+            className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors min-h-[40px] flex items-center justify-center"
+            title="Delete Recipe"
           >
             <Trash2 className="w-4 h-4" />
           </button>
@@ -295,14 +314,14 @@ const Content = ({
         <KitchenTimer
           initialMinutes={timerMinutes}
           onClose={() => setShowTimer(false)}
-          title={`Taymer: ${currentRecipe.name}`}
+          title={`Timer: ${currentRecipe.name}`}
         />
       )}
 
       {/* Hero Recipe Card */}
       <div className="bg-white rounded-3xl overflow-hidden border border-amber-100 shadow-soft recipe-card-print">
         {/* Cover Photo */}
-        <div className="relative h-56 sm:h-80 md:h-96 w-full overflow-hidden bg-amber-100">
+        <div className="relative h-52 sm:h-80 md:h-96 w-full overflow-hidden bg-amber-100">
           <img
             src={currentRecipe.photo || PRESET_PHOTOS[0].url}
             alt={currentRecipe.name}
@@ -311,7 +330,7 @@ const Content = ({
               e.target.src = PRESET_PHOTOS[0].url;
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent flex flex-col justify-end p-4 sm:p-8 text-white">
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent flex flex-col justify-end p-4 sm:p-8 text-white">
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-2 sm:mb-3">
               <span className="px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full bg-terracotta-500 text-white text-[11px] sm:text-xs font-bold shadow-xs">
                 {currentRecipe.category || "Dinner"}
@@ -372,10 +391,10 @@ const Content = ({
             </div>
             <div>
               <div className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                Porsiyalar
+                Servings
               </div>
               <div className="text-xs sm:text-sm font-bold text-slate-800">
-                {currentServings} {currentServings === 1 ? "kishi" : "kishilik"}
+                {currentServings} {currentServings === 1 ? "serving" : "servings"}
               </div>
             </div>
           </div>
@@ -386,7 +405,7 @@ const Content = ({
             </div>
             <div>
               <div className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                Darajasi
+                Difficulty
               </div>
               <div className="text-xs sm:text-sm font-bold text-slate-800">
                 {currentRecipe.difficulty || "Easy"}
@@ -412,7 +431,7 @@ const Content = ({
             </div>
             <div>
               <h5 className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-amber-900">
-                Pazanda Maslahati / Sirri
+                Chef&apos;s Secret Tip
               </h5>
               <p className="text-xs sm:text-sm text-amber-950/90 mt-0.5 leading-relaxed">
                 {currentRecipe.tips}
@@ -428,23 +447,23 @@ const Content = ({
             <div className="flex items-center justify-between pb-2.5 sm:pb-3 border-b border-amber-200">
               <h3 className="font-serif text-lg sm:text-xl font-bold text-slate-800 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-terracotta-500" />
-                Masalliqlar
+                Ingredients
               </h3>
 
-              {/* Servings Scaler (Large comfortable touch buttons) */}
+              {/* Servings Scaler */}
               <div className="flex items-center gap-1.5 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200 text-xs font-bold text-slate-700 no-print">
                 <button
                   onClick={() => setCurrentServings(Math.max(1, currentServings - 1))}
                   className="w-6 h-6 rounded-lg bg-white shadow-xs hover:bg-amber-100 flex items-center justify-center text-slate-800 active:scale-90 transition-transform font-bold text-sm"
-                  title="Porsiyani kamaytirish"
+                  title="Decrease servings"
                 >
                   -
                 </button>
-                <span className="px-1.5">{currentServings} kishi</span>
+                <span className="px-1.5">{currentServings} serv</span>
                 <button
                   onClick={() => setCurrentServings(currentServings + 1)}
                   className="w-6 h-6 rounded-lg bg-white shadow-xs hover:bg-amber-100 flex items-center justify-center text-slate-800 active:scale-90 transition-transform font-bold text-sm"
-                  title="Porsiyani oshirish"
+                  title="Increase servings"
                 >
                   +
                 </button>
@@ -454,8 +473,13 @@ const Content = ({
             {/* Interactive Ingredients Checklist */}
             <div className="space-y-2">
               {ingredientsList.map((ingredient, idx) => {
-                const text = typeof ingredient === "string" ? ingredient : ingredient.name;
-                const scaledText = scaleIngredientString(text, baseServings, currentServings);
+                const text =
+                  typeof ingredient === "string" ? ingredient : ingredient.name;
+                const scaledText = scaleIngredientString(
+                  text,
+                  baseServings,
+                  currentServings
+                );
                 const isChecked = checkedIngredients[idx];
 
                 return (
@@ -476,11 +500,15 @@ const Content = ({
                             : "border-amber-300 bg-white group-hover:border-amber-400"
                         }`}
                       >
-                        {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                        {isChecked && (
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        )}
                       </div>
                       <span
                         className={`text-xs sm:text-sm font-medium leading-tight ${
-                          isChecked ? "line-through text-slate-400" : "text-slate-800"
+                          isChecked
+                            ? "line-through text-slate-400"
+                            : "text-slate-800"
                         }`}
                       >
                         {scaledText}
@@ -493,7 +521,7 @@ const Content = ({
                         handleRemoveSingleIngredient(idx);
                       }}
                       className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-slate-300 hover:text-red-500 rounded transition-all no-print"
-                      title="Masalliqni o'chirish"
+                      title="Remove ingredient"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -505,43 +533,46 @@ const Content = ({
             {/* Quick Add Ingredient Input */}
             <div className="no-print pt-2">
               {isAddingIngredient ? (
-                <form onSubmit={handleAddIngredientSubmit} className="flex gap-2">
+                <form
+                  onSubmit={handleAddIngredientSubmit}
+                  className="flex gap-2"
+                >
                   <input
                     type="text"
                     value={newIngredientInput}
                     onChange={(e) => setNewIngredientInput(e.target.value)}
-                    placeholder="e.g. 1 osh qoshiq zaytun moyi"
-                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-amber-200 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    placeholder="e.g. 1 tbsp extra virgin olive oil"
+                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-amber-200 bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500 min-h-[40px]"
                     autoFocus
                   />
                   <button
                     type="submit"
-                    className="px-3 py-2 rounded-xl bg-terracotta-500 text-white text-xs font-bold hover:bg-terracotta-600 transition-colors"
+                    className="px-3 py-2 rounded-xl bg-terracotta-500 text-white text-xs font-bold hover:bg-terracotta-600 transition-colors min-h-[40px]"
                   >
-                    Qo&apos;shish
+                    Add
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsAddingIngredient(false)}
-                    className="px-2 py-2 rounded-xl text-slate-500 text-xs font-medium hover:bg-slate-100"
+                    className="px-2 py-2 rounded-xl text-slate-500 text-xs font-medium hover:bg-slate-100 min-h-[40px]"
                   >
-                    Bekor
+                    Cancel
                   </button>
                 </form>
               ) : (
                 <div className="flex gap-2">
                   <button
                     onClick={() => setIsAddingIngredient(true)}
-                    className="flex-1 py-2.5 rounded-xl border border-dashed border-amber-300 text-amber-800 hover:bg-amber-50/80 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors active:scale-95"
+                    className="flex-1 py-2.5 rounded-xl border border-dashed border-amber-300 text-amber-800 hover:bg-amber-50/80 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors active:scale-95 min-h-[40px]"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Masalliq qo&apos;shish
+                    <Plus className="w-3.5 h-3.5" /> Add Ingredient
                   </button>
                   <button
                     onClick={handleCopyIngredients}
-                    className="px-3 py-2.5 rounded-xl bg-amber-100/70 hover:bg-amber-200 text-amber-900 text-xs font-bold flex items-center gap-1 transition-colors active:scale-95"
-                    title="Masalliqlarni nusxalash"
+                    className="px-3 py-2.5 rounded-xl bg-amber-100/70 hover:bg-amber-200 text-amber-900 text-xs font-bold flex items-center gap-1 transition-colors active:scale-95 min-h-[40px]"
+                    title="Copy Ingredients List"
                   >
-                    <Copy className="w-3.5 h-3.5" /> Nusxalash
+                    <Copy className="w-3.5 h-3.5" /> Copy
                   </button>
                 </div>
               )}
@@ -554,7 +585,7 @@ const Content = ({
               <div>
                 <h3 className="font-serif text-lg sm:text-xl font-bold text-slate-800 flex items-center gap-2">
                   <ChefHat className="w-4 h-4 sm:w-5 sm:h-5 text-terracotta-500" />
-                  Pishirish Qadamlari
+                  Cooking Steps
                 </h3>
               </div>
 
@@ -562,7 +593,7 @@ const Content = ({
               {totalSteps > 0 && (
                 <div className="text-right">
                   <div className="text-xs font-bold text-slate-700">
-                    {completedStepsCount} / {totalSteps} Qadamlar
+                    {completedStepsCount} / {totalSteps} Steps
                   </div>
                   <div className="w-20 sm:w-24 bg-amber-100 h-1.5 rounded-full mt-1 overflow-hidden">
                     <div
@@ -602,11 +633,17 @@ const Content = ({
                               : "bg-amber-100 text-amber-900"
                           }`}
                         >
-                          {isDone ? <Check className="w-4 h-4 stroke-[3]" /> : idx + 1}
+                          {isDone ? (
+                            <Check className="w-4 h-4 stroke-[3]" />
+                          ) : (
+                            idx + 1
+                          )}
                         </div>
                         <h4
                           className={`font-serif text-sm sm:text-base font-bold ${
-                            isDone ? "text-emerald-900 line-through" : "text-slate-800"
+                            isDone
+                              ? "text-emerald-900 line-through"
+                              : "text-slate-800"
                           }`}
                         >
                           {title || `Step ${idx + 1}`}
@@ -621,12 +658,14 @@ const Content = ({
                             e.stopPropagation();
                             setTimerMinutes(stepTimer);
                             setShowTimer(true);
-                            toast.info(`${stepTimer} daqiqalik taymer o'rnatildi! ⏱️`);
+                            toast.info(
+                              `Started ${stepTimer}-minute kitchen timer! ⏱️`
+                            );
                           }}
-                          className="no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100/80 hover:bg-amber-200 text-amber-900 text-xs font-bold transition-colors"
+                          className="no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100/80 hover:bg-amber-200 text-amber-900 text-xs font-bold transition-colors min-h-[32px]"
                         >
                           <Timer className="w-3.5 h-3.5" />
-                          <span>{stepTimer}m Taymer</span>
+                          <span>{stepTimer}m Timer</span>
                         </button>
                       )}
                     </div>
@@ -646,25 +685,25 @@ const Content = ({
             {/* Finished Cooking Celebration Banner */}
             <div className="no-print p-4 sm:p-6 rounded-3xl bg-gradient-to-r from-amber-100 via-orange-100 to-amber-100 border border-amber-200 text-center space-y-2.5 sm:space-y-3">
               <h4 className="font-serif text-lg sm:text-xl font-bold text-amber-950">
-                Tayyor bo&apos;ldimi?
+                Did you finish cooking?
               </h4>
               <p className="text-xs text-amber-900/80 max-w-md mx-auto">
-                Pishirish muvaffaqiyatini nishonlang yoki ushbu yoqimli retsept kartasini yaqinlaringiz bilan baham ko&apos;ring!
+                Celebrate your delicious culinary achievement or share/print this recipe card with loved ones!
               </p>
               <div className="flex justify-center gap-2 sm:gap-3 pt-1">
                 <button
                   onClick={triggerCelebration}
-                  className="px-4 sm:px-5 py-2.5 rounded-2xl bg-terracotta-500 hover:bg-terracotta-600 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-1.5"
+                  className="px-4 sm:px-5 py-2.5 rounded-2xl bg-terracotta-500 hover:bg-terracotta-600 text-white font-bold text-xs shadow-md transition-all active:scale-95 flex items-center gap-1.5 min-h-[44px]"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span>Bugun pishirdim! 🎉</span>
+                  <span>I Cooked This Today! 🎉</span>
                 </button>
                 <button
                   onClick={handlePrint}
-                  className="px-3.5 sm:px-4 py-2.5 rounded-2xl bg-white hover:bg-amber-50 text-amber-900 font-bold text-xs border border-amber-200 transition-all flex items-center gap-1.5"
+                  className="px-3.5 sm:px-4 py-2.5 rounded-2xl bg-white hover:bg-amber-50 text-amber-900 font-bold text-xs border border-amber-200 transition-all flex items-center gap-1.5 min-h-[44px]"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>Chop etish</span>
+                  <span>Print Recipe</span>
                 </button>
               </div>
             </div>
@@ -676,4 +715,3 @@ const Content = ({
 };
 
 export default Content;
-

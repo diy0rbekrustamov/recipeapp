@@ -1,0 +1,73 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile in the application",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Unique user ID from Firebase Auth" },
+        "email": { "type": "string", "description": "User email address" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "photoURL": { "type": "string", "description": "User avatar URL" },
+        "createdAt": { "type": "string", "description": "Account creation timestamp" }
+      },
+      "required": ["uid", "email"]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "A recipe created and managed by an authenticated user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Recipe unique ID" },
+        "userId": { "type": "string", "description": "Owner user ID" },
+        "userEmail": { "type": "string", "description": "Owner email" },
+        "userName": { "type": "string", "description": "Owner display name" },
+        "name": { "type": "string", "description": "Recipe title" },
+        "description": { "type": "string", "description": "Recipe description" },
+        "photo": { "type": "string", "description": "Image URL or photo preview" },
+        "category": { "type": "string", "description": "Category (e.g., Breakfast, Lunch, Dinner, Dessert, Baking, Salads, Snacks, Drinks)" },
+        "prepTime": { "type": "string", "description": "Preparation time" },
+        "cookTime": { "type": "string", "description": "Cooking time" },
+        "servings": { "type": "number", "description": "Servings count" },
+        "difficulty": { "type": "string", "description": "Difficulty level (Easy, Medium, Hard)" },
+        "dietary": { "type": "array", "items": { "type": "string" }, "description": "Dietary tags" },
+        "favorite": { "type": "boolean", "description": "Whether the recipe is starred/favorited" },
+        "ingredients": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "amount": { "type": "string" },
+              "unit": { "type": "string" }
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "instruction": { "type": "string" },
+              "timerMinutes": { "type": "number" }
+            }
+          }
+        },
+        "tips": { "type": "string", "description": "Chef tips or notes" },
+        "createdAt": { "type": "number", "description": "Creation timestamp in milliseconds" },
+        "updatedAt": { "type": "number", "description": "Update timestamp in milliseconds" }
+      },
+      "required": ["userId", "name", "category"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "entity": "User",
+      "description": "User profile records"
+    },
+    "/recipes/{recipeId}": {
+      "entity": "Recipe",
+      "description": "Collection of user-owned recipes"
+    }
+  }
+}

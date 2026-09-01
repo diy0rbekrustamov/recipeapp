@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { ToastContainer, toast } from "react-toastify";
-
 import "react-toastify/dist/ReactToastify.css";
 import confetti from "canvas-confetti";
 
@@ -10,37 +9,89 @@ import Content from "./Components/Content";
 import EmptyState from "./Components/EmptyState";
 import RecipeModal from "./Components/RecipeModal";
 import DeleteConfirmModal from "./Components/DeleteConfirmModal";
+import AuthPage from "./Components/AuthPage";
 
 import {
-  getRecipes,
-  addRecipe as addRecipeToStorage,
-  updateRecipe as updateRecipeInStorage,
-  deleteRecipe as deleteRecipeFromStorage,
+  subscribeToAuth,
+  logoutUser,
+  fetchUserRecipes,
+  subscribeToUserRecipes,
+  addRecipeForUser,
+  updateRecipeForUser,
+  deleteRecipeForUser,
+  toggleFavoriteForUser,
+  seedUserStarterRecipes,
 } from "./firebase-config";
 
 function App() {
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [recipes, setRecipes] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [recipeToEdit, setRecipeToEdit] = useState(null);
   const [recipeToDelete, setRecipeToDelete] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Fetch initial recipes
+  // Listen to Firebase Auth state
   useEffect(() => {
-    const fetchAll = async () => {
-      try {
-        setIsLoading(true);
-        const data = await getRecipes();
-        setRecipes(data);
-      } catch (err) {
-        console.error("Failed to load recipes:", err);
-      } finally {
-        setIsLoading(false);
+    const unsubscribe = subscribeToAuth(async (user) => {
+      setCurrentUser(user);
+      setAuthChecked(true);
+
+      if (user) {
+        try {
+          // Initial fetch & seed if needed
+          const initialList = await fetchUserRecipes(user.uid, user);
+          setRecipes(initialList);
+        } catch (err) {
+          console.error("Recipe load error:", err);
+        }
+      } else {
+        setRecipes([]);
       }
-    };
-    fetchAll();
+    });
+
+    return () => unsubscribe();
   }, []);
+
+  // Real-time sync for current user's recipes
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+
+    const unsubscribe = subscribeToUserRecipes(
+      currentUser.uid,
+      (userRecipes) => {
+        if (Array.isArray(userRecipes)) {
+          // If completely empty on fresh sign up, seed starter recipes
+          if (userRecipes.length === 0) {
+            seedUserStarterRecipes(currentUser).then((seeded) => {
+              if (seeded && seeded.length > 0) {
+                setRecipes(seeded);
+              }
+            });
+          } else {
+            setRecipes(userRecipes);
+          }
+        }
+      },
+      (error) => {
+        console.warn("Firestore subscription error:", error);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [currentUser]);
+
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+      toast.info("Signed out successfully 👋");
+    } catch (err) {
+      console.error("Logout error:", err);
+      toast.error("Error signing out");
+    }
+  };
 
   const handleOpenAddModal = () => {
     setRecipeToEdit(null);
@@ -53,20 +104,25 @@ function App() {
   };
 
   const handleSaveRecipe = async (recipeData) => {
+    if (!currentUser) {
+      toast.error("Please sign in to save recipes.");
+      return;
+    }
+
     try {
       if (recipeData.id) {
         // Edit existing
-        await updateRecipeInStorage(recipeData.id, recipeData);
+        await updateRecipeForUser(recipeData.id, recipeData, currentUser);
         setRecipes((prev) =>
           prev.map((r) => (r.id === recipeData.id ? { ...r, ...recipeData } : r))
         );
-        toast.success(`"${recipeData.name}" updated successfully! ✨`);
+        toast.success(`"${recipeData.name}" updated! ✨`);
       } else {
         // Create new
-        const created = await addRecipeToStorage(recipeData);
+        const created = await addRecipeForUser(recipeData, currentUser);
         setRecipes((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
         toast.success(`"${created.name}" added to your recipe book! 👨‍🍳🎉`);
-        
+
         try {
           confetti({
             particleCount: 60,
@@ -79,8 +135,8 @@ function App() {
         }
       }
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to save recipe.");
+      console.error("Recipe save error:", err);
+      toast.error("Error saving recipe.");
     }
   };
 
@@ -93,7 +149,7 @@ function App() {
       if (found) {
         setRecipeToDelete(found);
       } else {
-        setRecipeToDelete({ id: recipeOrId, name: "Tanlangan retsept" });
+        setRecipeToDelete({ id: recipeOrId, name: "Selected Recipe" });
       }
     }
   };
@@ -101,19 +157,19 @@ function App() {
   const handleConfirmDelete = async (id) => {
     try {
       setIsDeleting(true);
-      await deleteRecipeFromStorage(id);
+      await deleteRecipeForUser(id, currentUser);
       setRecipes((prev) => prev.filter((r) => String(r.id) !== String(id)));
-      toast.success("Retsept muvaffaqiyatli o'chirildi! 🗑️");
+      toast.success("Recipe deleted successfully! 🗑️");
       setRecipeToDelete(null);
 
-      // If user is currently viewing the deleted recipe, navigate to homepage
+      // If viewing the deleted recipe, navigate back home
       if (window.location.pathname.includes(`/recipe/${id}`)) {
         window.history.pushState(null, "", "/");
         window.dispatchEvent(new PopStateEvent("popstate"));
       }
     } catch (err) {
       console.error("Delete error:", err);
-      toast.error("Retseptni o'chirishda xatolik yuz berdi");
+      toast.error("Error deleting recipe");
     } finally {
       setIsDeleting(false);
     }
@@ -123,19 +179,58 @@ function App() {
     const recipe = recipes.find((r) => r.id === id);
     if (!recipe) return;
     const nextFavorite = !recipe.favorite;
-    await updateRecipeInStorage(id, { favorite: nextFavorite });
+    await toggleFavoriteForUser(id, recipe.favorite, currentUser);
     setRecipes((prev) =>
       prev.map((r) => (r.id === id ? { ...r, favorite: nextFavorite } : r))
     );
   };
 
-  // Build router
+  // Auth Loading splash screen
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-warm-50 flex items-center justify-center">
+        <div className="text-center space-y-3 animate-pulse">
+          <div className="w-12 h-12 rounded-2xl bg-amber-200 text-amber-900 mx-auto flex items-center justify-center font-serif text-2xl font-bold">
+            🍽️
+          </div>
+          <p className="text-sm font-bold text-amber-900 font-serif">
+            Loading your Recipe Book...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // If user is not authenticated, show Auth Page
+  if (!currentUser) {
+    return (
+      <>
+        <AuthPage onAuthSuccess={(user) => setCurrentUser(user)} />
+        <ToastContainer
+          position="bottom-right"
+          autoClose={3000}
+          hideProgressBar={false}
+          newestOnTop
+          closeOnClick
+          rtl={false}
+          pauseOnFocusLoss
+          draggable
+          pauseOnHover
+          theme="light"
+        />
+      </>
+    );
+  }
+
+  // Build router for authenticated user
   const router = createBrowserRouter([
     {
       path: "/",
       element: (
         <Root
           recipes={recipes}
+          currentUser={currentUser}
+          onLogout={handleLogout}
           onOpenAddModal={handleOpenAddModal}
           handleDeleteRecipe={handleRequestDeleteRecipe}
           onRequestDeleteRecipe={handleRequestDeleteRecipe}
@@ -171,26 +266,11 @@ function App() {
     },
   ]);
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-warm-50 flex items-center justify-center">
-        <div className="text-center space-y-3 animate-pulse">
-          <div className="w-12 h-12 rounded-2xl bg-amber-200 text-amber-900 mx-auto flex items-center justify-center font-serif text-2xl font-bold">
-            🍽️
-          </div>
-          <p className="text-sm font-bold text-amber-900 font-serif">
-            Opening your Recipe Sanctuary...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <>
       <RouterProvider router={router} />
 
-      {/* Global Recipe Add/Edit Modal with Photo Upload */}
+      {/* Global Recipe Add/Edit Modal */}
       <RecipeModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -198,7 +278,7 @@ function App() {
         recipeToEdit={recipeToEdit}
       />
 
-      {/* Global In-App Delete Confirmation Dialog (Never blocked by iframe sandbox) */}
+      {/* Global In-App Delete Confirmation Dialog */}
       <DeleteConfirmModal
         isOpen={!!recipeToDelete}
         recipe={recipeToDelete}

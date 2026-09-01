@@ -1,24 +1,46 @@
-// Import the functions you need from the SDKs you need
 import { initializeApp } from "firebase/app";
 import {
-  addDoc,
+  getFirestore,
   collection,
-  deleteDoc,
   doc,
   getDocs,
-  getFirestore,
+  setDoc,
+  addDoc,
   updateDoc,
+  deleteDoc,
+  query,
+  where,
+  onSnapshot,
 } from "firebase/firestore";
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+  updateProfile,
+  sendPasswordResetEmail,
+  GoogleAuthProvider,
+} from "firebase/auth";
 
-// Your web app's Firebase configuration
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyAq-yCxw6Q51Io3rjrAvw6VG2AaJOd6YvA",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "recipe-book-a6f43.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "recipe-book-a6f43",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "recipe-book-a6f43.appspot.com",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "699884777230",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:699884777230:web:7d236844baccd3d7b8715f",
-};
+import firebaseAppletConfig from "../firebase-applet-config.json";
+
+// Initialize Firebase App
+export const app = initializeApp(firebaseAppletConfig);
+
+// Initialize Firestore with custom databaseId
+export const db = getFirestore(
+  app,
+  firebaseAppletConfig.firestoreDatabaseId || "(default)"
+);
+
+// Initialize Auth
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: "select_account",
+});
 
 export const PRESET_PHOTOS = [
   {
@@ -138,7 +160,6 @@ export const DEFAULT_RECIPES = [
       }
     ],
     tips: "For the silkiest sauce, use freshly grated parmesan block rather than pre-shredded cheese. Add a pinch of red pepper flakes for subtle warmth.",
-    createdAt: Date.now() - 86400000 * 3
   },
   {
     id: "classic-fluffy-pancakes",
@@ -193,7 +214,6 @@ export const DEFAULT_RECIPES = [
       }
     ],
     tips: "Do not overmix the batter! Lumps create steam pockets that make pancakes extraordinarily tall and fluffy.",
-    createdAt: Date.now() - 86400000 * 2
   },
   {
     id: "avocado-mediterranean-salad",
@@ -237,7 +257,6 @@ export const DEFAULT_RECIPES = [
       }
     ],
     tips: "Soak thinly sliced red onions in ice water for 5 minutes to mellow their bite while keeping them wonderfully crunchy!",
-    createdAt: Date.now() - 86400000 * 1
   },
   {
     id: "artisan-shoyu-ramen",
@@ -283,7 +302,6 @@ export const DEFAULT_RECIPES = [
       }
     ],
     tips: "Boil eggs for exactly 6 minutes and 15 seconds, then shock in an ice bath for that signature jammy yolk center.",
-    createdAt: Date.now() - 86400000 * 4
   },
   {
     id: "rustic-berry-galette",
@@ -332,137 +350,296 @@ export const DEFAULT_RECIPES = [
       }
     ],
     tips: "Galettes are wonderfully forgiving! The more rustic and organic the pleats look, the more charming your finished bake.",
-    createdAt: Date.now() - 86400000 * 5
   }
 ];
 
-const LOCAL_STORAGE_KEY = "recipe_book_local_recipes_v2";
+// Local storage key prefix
+const getStorageKey = (userId) => `recipe_book_user_${userId || "guest"}_recipes_v3`;
 
-export const getLocalRecipes = () => {
+export const getLocalRecipesForUser = (userId) => {
   try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(DEFAULT_RECIPES));
-      return DEFAULT_RECIPES;
-    }
+    const key = getStorageKey(userId);
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(DEFAULT_RECIPES));
-      return DEFAULT_RECIPES;
-    }
-    return parsed;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return DEFAULT_RECIPES;
+    return [];
   }
 };
 
-export const saveLocalRecipes = (recipes) => {
+export const saveLocalRecipesForUser = (userId, recipes) => {
   try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(recipes));
+    const key = getStorageKey(userId);
+    localStorage.setItem(key, JSON.stringify(recipes));
   } catch (err) {
     console.warn("Could not save to localStorage", err);
   }
 };
 
-// Initialize Firebase safely
-let db = null;
-let recipesCollection = null;
+/* ========================================================
+   AUTHENTICATION FUNCTIONS
+======================================================== */
 
-try {
-  const app = initializeApp(firebaseConfig);
-  db = getFirestore(app);
-  recipesCollection = collection(db, "book");
-} catch (err) {
-  console.warn("Firebase initialization skipped or failed:", err);
-}
+// Register with Email and Password
+export const registerWithEmail = async (email, password, displayName) => {
+  const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+  const user = userCredential.user;
 
-export const getRecipes = async () => {
-  if (recipesCollection) {
-    try {
-      const snapshot = await getDocs(recipesCollection);
-      const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      if (docs.length > 0) {
-        saveLocalRecipes(docs);
-        return docs;
-      }
-    } catch (error) {
-      console.warn("Firestore fetch error, falling back to local storage:", error.message);
-    }
+  if (displayName) {
+    await updateProfile(user, { displayName });
   }
-  return getLocalRecipes();
+
+  // Save/Update user profile in Firestore
+  try {
+    const userDocRef = doc(db, "users", user.uid);
+    await setDoc(userDocRef, {
+      uid: user.uid,
+      email: user.email,
+      displayName: displayName || user.displayName || user.email.split("@")[0],
+      photoURL: user.photoURL || "",
+      createdAt: new Date().toISOString(),
+    }, { merge: true });
+  } catch (e) {
+    console.warn("User profile sync error:", e);
+  }
+
+  return user;
 };
 
-export const addRecipe = async (recipeData) => {
-  let docId = null;
-  
-  // Format standardized recipe object
-  const newRecipe = {
-    id: `recipe-${Date.now()}`,
+// Login with Email and Password
+export const loginWithEmail = async (email, password) => {
+  const userCredential = await signInWithEmailAndPassword(auth, email, password);
+  return userCredential.user;
+};
+
+// Login or Sign up with Google Popup
+export const loginWithGoogle = async () => {
+  const result = await signInWithPopup(auth, googleProvider);
+  const user = result.user;
+
+  try {
+    const userDocRef = doc(db, "users", user.uid);
+    await setDoc(userDocRef, {
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName || user.email.split("@")[0],
+      photoURL: user.photoURL || "",
+      lastLogin: new Date().toISOString(),
+    }, { merge: true });
+  } catch (e) {
+    console.warn("User Google profile sync error:", e);
+  }
+
+  return user;
+};
+
+// Password Reset Email
+export const sendPasswordReset = async (email) => {
+  return await sendPasswordResetEmail(auth, email);
+};
+
+// Logout
+export const logoutUser = async () => {
+  return await signOut(auth);
+};
+
+// Auth State Listener
+export const subscribeToAuth = (callback) => {
+  return onAuthStateChanged(auth, callback);
+};
+
+/* ========================================================
+   FIRESTORE RECIPES (USER-SCOPED)
+======================================================== */
+
+/**
+ * Seed starter recipes for a newly registered user if their recipe list is empty
+ */
+export const seedUserStarterRecipes = async (user) => {
+  if (!user || !user.uid) return [];
+  const recipesCol = collection(db, "recipes");
+
+  const seeded = [];
+  for (let i = 0; i < DEFAULT_RECIPES.length; i++) {
+    const base = DEFAULT_RECIPES[i];
+    const newRecipePayload = {
+      ...base,
+      userId: user.uid,
+      userEmail: user.email || "",
+      userName: user.displayName || user.email?.split("@")[0] || "Chef",
+      createdAt: Date.now() - (DEFAULT_RECIPES.length - i) * 60000,
+      updatedAt: Date.now(),
+    };
+    delete newRecipePayload.id;
+
+    try {
+      const docRef = await addDoc(recipesCol, newRecipePayload);
+      seeded.push({ id: docRef.id, ...newRecipePayload });
+    } catch (err) {
+      console.warn("Error seeding recipe item:", err);
+    }
+  }
+
+  saveLocalRecipesForUser(user.uid, seeded);
+  return seeded;
+};
+
+/**
+ * Fetch recipes belonging strictly to the authenticated user
+ */
+export const fetchUserRecipes = async (userId, userObj = null) => {
+  if (!userId) return [];
+
+  try {
+    const recipesCol = collection(db, "recipes");
+    const q = query(recipesCol, where("userId", "==", userId));
+    const snapshot = await getDocs(q);
+
+    let list = snapshot.docs.map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    }));
+
+    // Sort newest first
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    // If this is a brand new user with 0 recipes, automatically seed starter recipes for them
+    if (list.length === 0 && userObj) {
+      list = await seedUserStarterRecipes(userObj);
+    }
+
+    saveLocalRecipesForUser(userId, list);
+    return list;
+  } catch (error) {
+    console.warn("Firestore fetchUserRecipes warning, checking local storage:", error.message);
+    const local = getLocalRecipesForUser(userId);
+    return local;
+  }
+};
+
+/**
+ * Real-time listener for user's recipes
+ */
+export const subscribeToUserRecipes = (userId, onData, onError) => {
+  if (!userId) return () => {};
+
+  const recipesCol = collection(db, "recipes");
+  const q = query(recipesCol, where("userId", "==", userId));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      saveLocalRecipesForUser(userId, list);
+      onData(list);
+    },
+    (error) => {
+      console.warn("Real-time recipe subscription error:", error);
+      if (onError) onError(error);
+    }
+  );
+};
+
+/**
+ * Add a new recipe for the authenticated user
+ */
+export const addRecipeForUser = async (recipeData, user) => {
+  if (!user || !user.uid) {
+    throw new Error("Iltimos, retsept qo'shish uchun tizimga kiring.");
+  }
+
+  const recipePayload = {
+    userId: user.uid,
+    userEmail: user.email || "",
+    userName: user.displayName || user.email?.split("@")[0] || "Chef",
     name: typeof recipeData === "string" ? recipeData : (recipeData.name || "Untitled Recipe"),
     description: recipeData.description || "",
     photo: recipeData.photo || PRESET_PHOTOS[0].url,
     category: recipeData.category || "Dinner",
     prepTime: recipeData.prepTime || "15 min",
     cookTime: recipeData.cookTime || "20 min",
-    servings: recipeData.servings || 4,
+    servings: Number(recipeData.servings) || 4,
     difficulty: recipeData.difficulty || "Easy",
-    dietary: recipeData.dietary || [],
+    dietary: Array.isArray(recipeData.dietary) ? recipeData.dietary : [],
     favorite: Boolean(recipeData.favorite),
     ingredients: Array.isArray(recipeData.ingredients) ? recipeData.ingredients : [],
     steps: Array.isArray(recipeData.steps) ? recipeData.steps : [],
     tips: recipeData.tips || "",
     createdAt: Date.now(),
+    updatedAt: Date.now(),
   };
 
-  if (recipesCollection) {
-    try {
-      const payload = { ...newRecipe };
-      delete payload.id;
-      const docRef = await addDoc(recipesCollection, payload);
-      docId = docRef.id;
-      newRecipe.id = docId;
-    } catch (error) {
-      console.warn("Firestore add error, saving locally:", error.message);
-    }
-  }
+  const recipesCol = collection(db, "recipes");
+  const docRef = await addDoc(recipesCol, recipePayload);
+  const createdRecipe = { id: docRef.id, ...recipePayload };
 
-  const current = getLocalRecipes();
-  const updatedList = [newRecipe, ...current.filter((r) => r.id !== newRecipe.id)];
-  saveLocalRecipes(updatedList);
-  return newRecipe;
+  // Update local cache
+  const localList = getLocalRecipesForUser(user.uid);
+  saveLocalRecipesForUser(user.uid, [createdRecipe, ...localList]);
+
+  return createdRecipe;
 };
 
-export const updateRecipe = async (id, data) => {
-  if (recipesCollection && typeof id === "string" && !id.startsWith("recipe-") && !id.startsWith("local-")) {
-    try {
-      const recipeDoc = doc(recipesCollection, id);
-      await updateDoc(recipeDoc, data);
-    } catch (error) {
-      console.warn("Firestore update error, saving locally:", error.message);
-    }
-  }
+/**
+ * Update an existing recipe for user
+ */
+export const updateRecipeForUser = async (id, updatedData, user) => {
+  if (!id) throw new Error("Recipe ID is required");
+  if (!user || !user.uid) throw new Error("Foydalanuvchi tizimga kirmagan");
 
-  const current = getLocalRecipes();
-  const updated = current.map((r) => (r.id === id ? { ...r, ...data } : r));
-  saveLocalRecipes(updated);
-  return updated;
+  const recipeDocRef = doc(db, "recipes", id);
+  const payload = {
+    ...updatedData,
+    userId: user.uid,
+    updatedAt: Date.now(),
+  };
+  delete payload.id;
+
+  await updateDoc(recipeDocRef, payload);
+
+  const localList = getLocalRecipesForUser(user.uid);
+  const updatedList = localList.map((r) =>
+    r.id === id ? { ...r, ...payload, id } : r
+  );
+  saveLocalRecipesForUser(user.uid, updatedList);
+
+  return { id, ...payload };
 };
 
-export const deleteRecipe = async (id) => {
-  const targetIdStr = String(id);
-  if (recipesCollection && typeof id === "string" && !id.startsWith("recipe-") && !id.startsWith("local-")) {
-    try {
-      const recipeDoc = doc(recipesCollection, id);
-      await deleteDoc(recipeDoc);
-    } catch (error) {
-      console.warn("Firestore delete error, deleting locally:", error.message);
-    }
-  }
+/**
+ * Delete a recipe
+ */
+export const deleteRecipeForUser = async (id, user) => {
+  if (!id) return;
+  const recipeDocRef = doc(db, "recipes", id);
+  await deleteDoc(recipeDocRef);
 
-  const current = getLocalRecipes();
-  const filtered = current.filter((r) => String(r.id) !== targetIdStr);
-  saveLocalRecipes(filtered);
-  return filtered;
+  if (user?.uid) {
+    const localList = getLocalRecipesForUser(user.uid);
+    const filtered = localList.filter((r) => String(r.id) !== String(id));
+    saveLocalRecipesForUser(user.uid, filtered);
+  }
+};
+
+/**
+ * Toggle favorite status
+ */
+export const toggleFavoriteForUser = async (id, currentFavoriteStatus, user) => {
+  if (!id || !user?.uid) return;
+  const recipeDocRef = doc(db, "recipes", id);
+  const newStatus = !currentFavoriteStatus;
+  await updateDoc(recipeDocRef, {
+    favorite: newStatus,
+    updatedAt: Date.now(),
+  });
+
+  const localList = getLocalRecipesForUser(user.uid);
+  const updatedList = localList.map((r) =>
+    r.id === id ? { ...r, favorite: newStatus } : r
+  );
+  saveLocalRecipesForUser(user.uid, updatedList);
 };
 
 /**
@@ -507,4 +684,3 @@ export const fileToBase64 = (file, maxWidth = 1200, maxHeight = 1200, quality = 
     reader.onerror = (error) => reject(error);
   });
 };
-

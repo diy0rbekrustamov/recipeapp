@@ -1,193 +1,148 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import {
   X,
-  Upload,
-  Image as ImageIcon,
   Plus,
   Trash2,
-  Clock,
-  Users,
-  Sparkles,
   ChefHat,
-  Tag,
-  Lightbulb,
-  Check,
+  Clock,
   Flame,
+  Users,
+  Check,
   AlertCircle,
+  Lightbulb,
+  UploadCloud,
   CheckCircle2,
 } from "lucide-react";
 import { PRESET_PHOTOS, RECIPE_CATEGORIES, fileToBase64 } from "../firebase-config";
 import { toast } from "react-toastify";
 
+const DIFFICULTY_OPTIONS = ["Easy", "Medium", "Hard"];
 const DIETARY_OPTIONS = [
   "Vegetarian",
-  "Vegan",
-  "Gluten-Free",
-  "Dairy-Free",
-  "Nut-Free",
-  "Low Carb",
+  "Gluten-Free Friendly",
   "Quick & Easy",
   "Comfort Food",
-  "Baking",
   "Healthy",
   "Sweet",
-  "Spicy",
+  "Dairy-Free",
+  "Weekend Brunch",
+  "Low Carb",
 ];
 
-const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
-  const [activeTab, setActiveTab] = useState("details"); // 'details' | 'photo' | 'ingredients' | 'steps'
-  const [photoSourceType, setPhotoSourceType] = useState("preset"); // 'upload' | 'preset' | 'url'
-  
+const RecipeModal = ({
+  isOpen,
+  onClose,
+  onSave,
+  recipeToEdit = null,
+}) => {
+  const [activeTab, setActiveTab] = useState("basic"); // 'basic' | 'photo' | 'ingredients' | 'steps'
+
+  // Form states
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [photo, setPhoto] = useState(PRESET_PHOTOS[0].url);
   const [category, setCategory] = useState("Dinner");
+  const [difficulty, setDifficulty] = useState("Easy");
   const [prepTime, setPrepTime] = useState("15 min");
   const [cookTime, setCookTime] = useState("20 min");
   const [servings, setServings] = useState(4);
-  const [difficulty, setDifficulty] = useState("Easy");
-  const [dietary, setDietary] = useState(["Comfort Food"]);
-  const [ingredients, setIngredients] = useState(["2 cups all-purpose flour", "1 cup warm water", "1 tsp salt"]);
-  const [steps, setSteps] = useState([
-    { title: "Preparation", instruction: "Wash and prepare all fresh ingredients.", timerMinutes: 5 },
-    { title: "Cooking", instruction: "Cook on medium heat until fragrant and golden brown.", timerMinutes: 15 },
-  ]);
-  const [tips, setTips] = useState("For best flavor, let the dish rest for 5 minutes before serving.");
-  const [isUploading, setIsUploading] = useState(false);
-  const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
-  const fileInputRef = useRef(null);
+  const [photo, setPhoto] = useState(PRESET_PHOTOS[0].url);
+  const [tips, setTips] = useState("");
+  const [dietary, setDietary] = useState([]);
+  const [ingredients, setIngredients] = useState([""]);
+  const [steps, setSteps] = useState([{ title: "", instruction: "", timerMinutes: 0 }]);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [validationError, setValidationError] = useState("");
+  const [photoTabMode, setPhotoTabMode] = useState("preset"); // 'preset' | 'upload' | 'url'
 
   useEffect(() => {
     if (recipeToEdit) {
       setName(recipeToEdit.name || "");
       setDescription(recipeToEdit.description || "");
-      setPhoto(recipeToEdit.photo || PRESET_PHOTOS[0].url);
       setCategory(recipeToEdit.category || "Dinner");
+      setDifficulty(recipeToEdit.difficulty || "Easy");
       setPrepTime(recipeToEdit.prepTime || "15 min");
       setCookTime(recipeToEdit.cookTime || "20 min");
       setServings(recipeToEdit.servings || 4);
-      setDifficulty(recipeToEdit.difficulty || "Easy");
-      setDietary(recipeToEdit.dietary || []);
-      setIngredients(
-        Array.isArray(recipeToEdit.ingredients) && recipeToEdit.ingredients.length > 0
-          ? recipeToEdit.ingredients.map(i => typeof i === "string" ? i : i.name || "")
-          : [""]
-      );
-      setSteps(
-        Array.isArray(recipeToEdit.steps) && recipeToEdit.steps.length > 0
-          ? recipeToEdit.steps.map((s, idx) =>
-              typeof s === "string"
-                ? { title: `Step ${idx + 1}`, instruction: s, timerMinutes: 0 }
-                : { title: s.title || `Step ${idx + 1}`, instruction: s.instruction || "", timerMinutes: s.timerMinutes || 0 }
-            )
-          : [{ title: "Step 1", instruction: "", timerMinutes: 5 }]
-      );
+      setPhoto(recipeToEdit.photo || PRESET_PHOTOS[0].url);
       setTips(recipeToEdit.tips || "");
-      setHasAttemptedSubmit(false);
+      setDietary(Array.isArray(recipeToEdit.dietary) ? recipeToEdit.dietary : []);
+
+      // Normalize ingredients
+      if (Array.isArray(recipeToEdit.ingredients) && recipeToEdit.ingredients.length > 0) {
+        setIngredients(
+          recipeToEdit.ingredients.map((ing) =>
+            typeof ing === "string" ? ing : ing.name || ""
+          )
+        );
+      } else {
+        setIngredients([""]);
+      }
+
+      // Normalize steps
+      if (Array.isArray(recipeToEdit.steps) && recipeToEdit.steps.length > 0) {
+        setSteps(
+          recipeToEdit.steps.map((st, i) => {
+            if (typeof st === "string") {
+              return { title: `Step ${i + 1}`, instruction: st, timerMinutes: 0 };
+            }
+            return {
+              title: st.title || `Step ${i + 1}`,
+              instruction: st.instruction || "",
+              timerMinutes: Number(st.timerMinutes) || 0,
+            };
+          })
+        );
+      } else {
+        setSteps([{ title: "Step 1", instruction: "", timerMinutes: 0 }]);
+      }
     } else {
-      // Fresh new recipe default values
+      // Reset defaults
       setName("");
       setDescription("");
-      setPhoto(PRESET_PHOTOS[0].url);
       setCategory("Dinner");
+      setDifficulty("Easy");
       setPrepTime("15 min");
       setCookTime("20 min");
       setServings(4);
-      setDifficulty("Easy");
-      setDietary(["Quick & Easy", "Comfort Food"]);
-      setIngredients(["", ""]);
-      setSteps([
-        { title: "Preparation", instruction: "", timerMinutes: 5 },
-        { title: "Cooking", instruction: "", timerMinutes: 15 },
-      ]);
+      setPhoto(PRESET_PHOTOS[0].url);
       setTips("");
-      setActiveTab("details");
-      setHasAttemptedSubmit(false);
+      setDietary([]);
+      setIngredients([""]);
+      setSteps([{ title: "Step 1", instruction: "", timerMinutes: 0 }]);
     }
+    setActiveTab("basic");
+    setValidationError("");
   }, [recipeToEdit, isOpen]);
 
   if (!isOpen) return null;
-
-  // Validation Rules
-  const isNameValid = name.trim().length > 0;
-  const isDescriptionValid = description.trim().length > 0;
-  const isCategoryValid = category.trim().length > 0;
-  const isDifficultyValid = difficulty.trim().length > 0;
-  const isPrepTimeValid = prepTime.trim().length > 0;
-  const isCookTimeValid = cookTime.trim().length > 0;
-  const isServingsValid = Number(servings) > 0;
-  const isTipsValid = tips.trim().length > 0;
-  const isPhotoValid = photo && photo.trim().length > 0;
-
-  // Ingredients: At least 1 ingredient AND every ingredient must not be blank
-  const validIngredients = ingredients.filter((ing) => ing.trim().length > 0);
-  const areAllIngredientsFilled = ingredients.length > 0 && ingredients.every((ing) => ing.trim().length > 0);
-  const isIngredientsTabValid = validIngredients.length >= 1 && areAllIngredientsFilled;
-
-  // Steps: At least 1 step AND every step must have valid instruction text
-  const validSteps = steps.filter((st) => st.instruction && st.instruction.trim().length > 0);
-  const areAllStepsFilled = steps.length > 0 && steps.every((st) => st.instruction && st.instruction.trim().length > 0);
-  const isStepsTabValid = validSteps.length >= 1 && areAllStepsFilled;
-
-  // Tab-level validation summary
-  const isDetailsTabValid =
-    isNameValid &&
-    isDescriptionValid &&
-    isCategoryValid &&
-    isDifficultyValid &&
-    isPrepTimeValid &&
-    isCookTimeValid &&
-    isServingsValid &&
-    isTipsValid;
-
-  const isPhotoTabValid = isPhotoValid;
-
-  // Check overall completion
-  const totalRequiredSections = [
-    isNameValid,
-    isDescriptionValid,
-    isPrepTimeValid,
-    isCookTimeValid,
-    isServingsValid,
-    isTipsValid,
-    isPhotoValid,
-    isIngredientsTabValid,
-    isStepsTabValid,
-  ];
-  const completedSectionsCount = totalRequiredSections.filter(Boolean).length;
-  const isFormFullyComplete =
-    isDetailsTabValid &&
-    isPhotoTabValid &&
-    isIngredientsTabValid &&
-    isStepsTabValid;
 
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      toast.error("Please upload a valid image file (PNG, JPG, WebP)");
+      toast.error("Please select a valid image file (JPEG/PNG/WebP)");
       return;
     }
 
     try {
-      setIsUploading(true);
+      setIsUploadingPhoto(true);
       const base64 = await fileToBase64(file, 1200, 1200, 0.85);
       setPhoto(base64);
       toast.success("Photo uploaded successfully! 📸");
     } catch (err) {
-      console.error(err);
+      console.error("Photo processing error:", err);
       toast.error("Failed to process photo.");
     } finally {
-      setIsUploading(false);
+      setIsUploadingPhoto(false);
     }
   };
 
-  const toggleDietaryTag = (tag) => {
-    if (dietary.includes(tag)) {
-      setDietary(dietary.filter((t) => t !== tag));
+  const handleToggleDietary = (item) => {
+    if (dietary.includes(item)) {
+      setDietary(dietary.filter((d) => d !== item));
     } else {
-      setDietary([...dietary, tag]);
+      setDietary([...dietary, item]);
     }
   };
 
@@ -195,7 +150,7 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
     setIngredients([...ingredients, ""]);
   };
 
-  const handleUpdateIngredient = (index, value) => {
+  const handleIngredientChange = (index, value) => {
     const next = [...ingredients];
     next[index] = value;
     setIngredients(next);
@@ -203,7 +158,7 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
 
   const handleRemoveIngredient = (index) => {
     if (ingredients.length <= 1) {
-      toast.warning("Retseptda kamida 1 ta masalliq bo'lishi kerak / Recipe needs at least 1 ingredient");
+      setIngredients([""]);
       return;
     }
     setIngredients(ingredients.filter((_, i) => i !== index));
@@ -212,15 +167,11 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
   const handleAddStep = () => {
     setSteps([
       ...steps,
-      {
-        title: `Step ${steps.length + 1}`,
-        instruction: "",
-        timerMinutes: 5,
-      },
+      { title: `Step ${steps.length + 1}`, instruction: "", timerMinutes: 0 },
     ]);
   };
 
-  const handleUpdateStep = (index, field, value) => {
+  const handleStepChange = (index, field, value) => {
     const next = [...steps];
     next[index] = { ...next[index], [field]: value };
     setSteps(next);
@@ -228,7 +179,7 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
 
   const handleRemoveStep = (index) => {
     if (steps.length <= 1) {
-      toast.warning("Retseptda kamida 1 ta qadam bo'lishi kerak / Recipe needs at least 1 cooking step");
+      setSteps([{ title: "Step 1", instruction: "", timerMinutes: 0 }]);
       return;
     }
     setSteps(steps.filter((_, i) => i !== index));
@@ -236,235 +187,200 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    setHasAttemptedSubmit(true);
+    setValidationError("");
 
-    if (!isFormFullyComplete) {
-      // Find the first tab with an error and navigate to it automatically
-      if (!isDetailsTabValid) {
-        setActiveTab("details");
-        if (!isNameValid) {
-          toast.error("Retsept nomini kiriting! (Recipe title is required)");
-        } else if (!isDescriptionValid) {
-          toast.error("Retsept tavsifini yozing! (Description is required)");
-        } else if (!isPrepTimeValid || !isCookTimeValid) {
-          toast.error("Tayyorlash va pishirish vaqtini kiriting! (Times are required)");
-        } else if (!isTipsValid) {
-          toast.error("Pazanda sirini/maslahatini kiriting! (Chef tip is required)");
-        } else {
-          toast.error("Iltimos, hamma maydonlarni to'liq to'ldiring!");
-        }
-        return;
-      }
-
-      if (!isPhotoTabValid) {
-        setActiveTab("photo");
-        toast.error("Iltimos, retsept uchun rasm tanlang yoki yuklang! (Cover photo required)");
-        return;
-      }
-
-      if (!isIngredientsTabValid) {
-        setActiveTab("ingredients");
-        if (ingredients.length === 0 || validIngredients.length === 0) {
-          toast.error("Kamida 1 ta masalliq kiriting! (At least 1 ingredient required)");
-        } else {
-          toast.error("Barcha masalliq qatorlarini to'liq to'ldiring yoki ortiqchasini o'chiring!");
-        }
-        return;
-      }
-
-      if (!isStepsTabValid) {
-        setActiveTab("steps");
-        if (steps.length === 0 || validSteps.length === 0) {
-          toast.error("Kamida 1 ta pishirish qadamini yozing! (At least 1 step required)");
-        } else {
-          toast.error("Barcha qadamlarning ko'rsatmalarini to'liq yozing!");
-        }
-        return;
-      }
+    if (!name.trim()) {
+      setValidationError("Please enter a recipe name.");
+      setActiveTab("basic");
       return;
     }
 
-    const cleanedIngredients = ingredients.map((ing) => ing.trim()).filter(Boolean);
-    const cleanedSteps = steps
-      .map((st, i) => ({
-        title: st.title.trim() || `Step ${i + 1}`,
-        instruction: st.instruction.trim(),
-        timerMinutes: Number(st.timerMinutes) || 0,
-      }))
-      .filter((st) => st.instruction.length > 0);
+    const cleanIngredients = ingredients
+      .map((i) => i.trim())
+      .filter((i) => i.length > 0);
+    if (cleanIngredients.length === 0) {
+      setValidationError("Please add at least one ingredient.");
+      setActiveTab("ingredients");
+      return;
+    }
 
-    const recipeData = {
+    const cleanSteps = steps
+      .map((s, idx) => ({
+        title: s.title?.trim() || `Step ${idx + 1}`,
+        instruction: s.instruction?.trim() || "",
+        timerMinutes: Number(s.timerMinutes) || 0,
+      }))
+      .filter((s) => s.instruction.length > 0);
+
+    if (cleanSteps.length === 0) {
+      setValidationError("Please enter instructions for at least one cooking step.");
+      setActiveTab("steps");
+      return;
+    }
+
+    const payload = {
       ...(recipeToEdit ? { id: recipeToEdit.id } : {}),
       name: name.trim(),
       description: description.trim(),
-      photo: photo || PRESET_PHOTOS[0].url,
       category,
-      prepTime: prepTime.trim(),
-      cookTime: cookTime.trim(),
-      servings: Number(servings) || 4,
       difficulty,
-      dietary,
-      ingredients: cleanedIngredients,
-      steps: cleanedSteps,
+      prepTime: prepTime.trim() || "15 min",
+      cookTime: cookTime.trim() || "20 min",
+      servings: Number(servings) || 4,
+      photo: photo || PRESET_PHOTOS[0].url,
       tips: tips.trim(),
+      dietary,
+      ingredients: cleanIngredients,
+      steps: cleanSteps,
+      favorite: recipeToEdit ? recipeToEdit.favorite : false,
     };
 
-    onSave(recipeData);
+    onSave(payload);
     onClose();
   };
 
+  // Progress score
+  const hasBasic = !!name.trim();
+  const hasPhoto = !!photo;
+  const hasIngredients = ingredients.some((i) => i.trim().length > 0);
+  const hasSteps = steps.some((s) => s.instruction.trim().length > 0);
+  const progressCount = [hasBasic, hasPhoto, hasIngredients, hasSteps].filter(
+    Boolean
+  ).length;
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in overflow-y-auto"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      {/* Backdrop */}
       <div
-        className="relative bg-white sm:rounded-3xl shadow-2xl border border-amber-100 max-w-3xl w-full h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden animate-pop"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 sm:px-6 py-3.5 sm:py-4 border-b border-amber-100 bg-gradient-to-r from-amber-50/90 via-warm-50 to-orange-50/70 flex-shrink-0">
+        className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs transition-opacity"
+        onClick={onClose}
+      />
+
+      {/* Modal Container */}
+      <div className="relative bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-amber-100 flex flex-col z-10 animate-pop my-auto max-h-[92vh] overflow-hidden">
+        {/* Modal Header */}
+        <div className="p-4 sm:p-5 border-b border-amber-100/90 flex items-center justify-between bg-gradient-to-r from-warm-50 to-amber-50/50 flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-terracotta-500 text-white flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-2xl bg-terracotta-500 text-white flex items-center justify-center shadow-xs flex-shrink-0">
               <ChefHat className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="font-serif text-lg sm:text-2xl font-bold text-slate-800 leading-tight">
+            <div className="min-w-0">
+              <h3 className="font-serif text-lg sm:text-xl font-bold text-slate-800 truncate">
                 {recipeToEdit ? "Edit Recipe" : "Add a New Recipe"}
               </h3>
-              <p className="text-[11px] sm:text-xs text-amber-800/90 font-medium">
-                Hamma maydonlarni to&apos;liq to&apos;ldiring (Fill all fields)
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                Fill in recipe details with photos and instructions
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 p-2 rounded-full hover:bg-white/80 transition-colors"
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-amber-100/60 transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center"
             title="Close modal"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Form Progress Indicator */}
-        <div className="px-5 sm:px-6 py-2 bg-amber-50/70 border-b border-amber-100 flex items-center justify-between flex-shrink-0">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
-            {isFormFullyComplete ? (
-              <span className="flex items-center gap-1 text-emerald-700">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                Hamma formalar to&apos;liq! (100%)
-              </span>
-            ) : (
-              <span className="flex items-center gap-1 text-amber-900">
-                <AlertCircle className="w-4 h-4 text-amber-600" />
-                {completedSectionsCount} / {totalRequiredSections.length} maydon to&apos;ldirildi
-              </span>
-            )}
-          </div>
-          <div className="w-28 sm:w-40 bg-amber-200/80 h-2 rounded-full overflow-hidden">
+        {/* Progress Bar Header */}
+        <div className="px-4 sm:px-6 pt-3 pb-1 bg-amber-50/30 flex items-center justify-between text-xs font-bold text-amber-900 border-b border-amber-100/60 flex-shrink-0">
+          <span>
+            {progressCount === 4
+              ? "All fields completed! (100%)"
+              : `${progressCount} of 4 sections completed`}
+          </span>
+          <div className="w-28 sm:w-36 bg-amber-200/60 h-1.5 rounded-full overflow-hidden">
             <div
-              className={`h-full transition-all duration-300 ${
-                isFormFullyComplete ? "bg-emerald-500" : "bg-terracotta-500"
-              }`}
-              style={{
-                width: `${Math.round((completedSectionsCount / totalRequiredSections.length) * 100)}%`,
-              }}
+              className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+              style={{ width: `${(progressCount / 4) * 100}%` }}
             />
           </div>
         </div>
 
-        {/* Tab navigation */}
-        <div className="flex border-b border-amber-100/80 px-4 sm:px-6 bg-warm-50/70 overflow-x-auto no-scrollbar flex-shrink-0">
+        {/* Tab Navigation (Scrollable on small phones) */}
+        <div className="flex border-b border-amber-100 bg-white px-2 sm:px-6 gap-1 sm:gap-2 overflow-x-auto flex-shrink-0 scrollbar-none no-scrollbar">
           {[
-            { id: "details", label: "1. Basic Info", icon: ChefHat, isValid: isDetailsTabValid },
-            { id: "photo", label: "2. Photo", icon: ImageIcon, isValid: isPhotoTabValid },
-            { id: "ingredients", label: "3. Ingredients", icon: Sparkles, isValid: isIngredientsTabValid },
-            { id: "steps", label: "4. Cooking Steps", icon: Clock, isValid: isStepsTabValid },
+            { id: "basic", label: "1. Info", fullLabel: "1. Basic Info", done: hasBasic },
+            { id: "photo", label: "2. Photo", fullLabel: "2. Photo", done: hasPhoto },
+            {
+              id: "ingredients",
+              label: `3. Items (${ingredients.filter((i) => i.trim()).length})`,
+              fullLabel: `3. Ingredients (${ingredients.filter((i) => i.trim()).length})`,
+              done: hasIngredients,
+            },
+            {
+              id: "steps",
+              label: `4. Steps (${steps.filter((s) => s.instruction.trim()).length})`,
+              fullLabel: `4. Steps (${steps.filter((s) => s.instruction.trim()).length})`,
+              done: hasSteps,
+            },
           ].map((tab) => {
-            const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 py-3 px-3 sm:px-4 text-xs sm:text-sm font-bold border-b-2 transition-all whitespace-nowrap ${
+                className={`py-3 px-2 sm:px-3 text-xs font-bold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 min-h-[44px] ${
                   isActive
-                    ? "border-terracotta-500 text-terracotta-600 bg-white shadow-xs"
+                    ? "border-terracotta-500 text-terracotta-700 bg-amber-50/40"
                     : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
-                <Icon className="w-4 h-4" />
-                <span>{tab.label}</span>
-                {tab.isValid ? (
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" title="Complete" />
-                ) : hasAttemptedSubmit ? (
-                  <span className="w-2 h-2 rounded-full bg-red-500 inline-block" title="Requires completion" />
-                ) : null}
+                {tab.done && (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+                )}
+                <span className="sm:hidden">{tab.label}</span>
+                <span className="hidden sm:inline">{tab.fullLabel}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-          {/* TAB 1: BASIC DETAILS */}
-          {activeTab === "details" && (
-            <div className="space-y-4 animate-pop">
-              {/* Recipe Title */}
+        {/* Validation Error Alert */}
+        {validationError && (
+          <div className="mx-4 sm:mx-6 mt-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2 animate-fade-in flex-shrink-0">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        {/* Modal Scrollable Body */}
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {/* TAB 1: BASIC INFO */}
+          {activeTab === "basic" && (
+            <div className="space-y-4 animate-fade-in">
+              {/* Recipe Name */}
               <div>
-                <label className="block text-xs sm:text-sm font-bold text-slate-800 mb-1 flex items-center justify-between">
-                  <span>
-                    Recipe Title (Nomi) <span className="text-red-500">*</span>
-                  </span>
-                  {hasAttemptedSubmit && !isNameValid && (
-                    <span className="text-[11px] text-red-600 font-semibold flex items-center gap-0.5">
-                      <AlertCircle className="w-3 h-3" /> Nom kiritilishi shart
-                    </span>
-                  )}
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Recipe Title <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
+                  required
+                  placeholder="e.g. Creamy Tuscan Garlic Chicken"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Creamy Tuscan Garlic Chicken"
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-slate-800 placeholder:text-slate-400 font-medium text-sm transition-colors ${
-                    hasAttemptedSubmit && !isNameValid
-                      ? "border-red-400 bg-red-50/30 focus:ring-red-400 focus:bg-white"
-                      : "border-amber-200 bg-warm-50/40 focus:bg-white focus:ring-2 focus:ring-amber-500"
-                  } focus:outline-none`}
-                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-amber-200 bg-slate-50 focus:bg-white text-sm focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-400 font-medium min-h-[44px]"
                 />
               </div>
 
-              {/* Story / Description */}
+              {/* Description */}
               <div>
-                <label className="block text-xs sm:text-sm font-bold text-slate-800 mb-1 flex items-center justify-between">
-                  <span>
-                    Description / Story (Tavsif) <span className="text-red-500">*</span>
-                  </span>
-                  {hasAttemptedSubmit && !isDescriptionValid && (
-                    <span className="text-[11px] text-red-600 font-semibold flex items-center gap-0.5">
-                      <AlertCircle className="w-3 h-3" /> Tavsif yozilishi shart
-                    </span>
-                  )}
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Description / Story
                 </label>
                 <textarea
+                  rows={2}
+                  placeholder="A short note about the flavors, origins, or who loves this dish..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="A short appetizing story or what makes this recipe special..."
-                  rows={2}
-                  className={`w-full px-3.5 py-2 rounded-xl border text-slate-800 placeholder:text-slate-400 text-sm transition-colors ${
-                    hasAttemptedSubmit && !isDescriptionValid
-                      ? "border-red-400 bg-red-50/30 focus:ring-red-400 focus:bg-white"
-                      : "border-amber-200 bg-warm-50/40 focus:bg-white focus:ring-2 focus:ring-amber-500"
-                  } focus:outline-none`}
-                  required
+                  className="w-full px-3.5 py-2 rounded-xl border border-amber-200 bg-slate-50 focus:bg-white text-xs focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-400 leading-relaxed"
                 />
               </div>
 
-              {/* Category, Difficulty, Prep Time, Cook Time */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+              {/* Category & Difficulty */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Category <span className="text-red-500">*</span>
@@ -472,7 +388,7 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-warm-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500 text-xs sm:text-sm font-semibold text-slate-800"
+                    className="w-full px-3 py-2.5 rounded-xl border border-amber-200 bg-slate-50 focus:bg-white text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 min-h-[44px]"
                   >
                     {RECIPE_CATEGORIES.filter((c) => c !== "All").map((cat) => (
                       <option key={cat} value={cat}>
@@ -484,61 +400,58 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Difficulty <span className="text-red-500">*</span>
+                    Difficulty Level
                   </label>
-                  <select
-                    value={difficulty}
-                    onChange={(e) => setDifficulty(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-warm-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500 text-xs sm:text-sm font-semibold text-slate-800"
-                  >
-                    <option value="Easy">🌱 Easy</option>
-                    <option value="Medium">⚡ Medium</option>
-                    <option value="Chef Level">👨‍🍳 Chef Level</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-amber-600" /> Prep Time <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={prepTime}
-                    onChange={(e) => setPrepTime(e.target.value)}
-                    placeholder="15 min"
-                    className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-medium text-slate-800 ${
-                      hasAttemptedSubmit && !isPrepTimeValid
-                        ? "border-red-400 bg-red-50/30"
-                        : "border-amber-200 bg-warm-50/50"
-                    } focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500`}
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
-                    <Flame className="w-3.5 h-3.5 text-terracotta-500" /> Cook Time <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={cookTime}
-                    onChange={(e) => setCookTime(e.target.value)}
-                    placeholder="25 min"
-                    className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-medium text-slate-800 ${
-                      hasAttemptedSubmit && !isCookTimeValid
-                        ? "border-red-400 bg-red-50/30"
-                        : "border-amber-200 bg-warm-50/50"
-                    } focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500`}
-                    required
-                  />
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {DIFFICULTY_OPTIONS.map((diff) => (
+                      <button
+                        type="button"
+                        key={diff}
+                        onClick={() => setDifficulty(diff)}
+                        className={`py-2 text-xs font-bold rounded-xl border transition-all min-h-[44px] ${
+                          difficulty === diff
+                            ? "bg-amber-900 text-white border-amber-900 shadow-xs"
+                            : "bg-slate-50 text-slate-600 border-amber-100 hover:bg-amber-50"
+                        }`}
+                      >
+                        {diff}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              {/* Servings & Chef's Tip */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 pt-1">
+              {/* Prep Time, Cook Time, Servings */}
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
-                    <Users className="w-3.5 h-3.5 text-amber-700" /> Servings (Porsiyalar soni) <span className="text-red-500">*</span>
+                  <label className="block text-[11px] sm:text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-amber-600" /> Prep Time
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="15 min"
+                    value={prepTime}
+                    onChange={(e) => setPrepTime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-slate-50 text-xs font-medium min-h-[44px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
+                    <Flame className="w-3.5 h-3.5 text-orange-600" /> Cook Time
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="20 min"
+                    value={cookTime}
+                    onChange={(e) => setCookTime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-slate-50 text-xs font-medium min-h-[44px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] sm:text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
+                    <Users className="w-3.5 h-3.5 text-emerald-600" /> Servings
                   </label>
                   <input
                     type="number"
@@ -546,55 +459,45 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
                     max="50"
                     value={servings}
                     onChange={(e) => setServings(Math.max(1, parseInt(e.target.value) || 1))}
-                    className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-warm-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500 text-xs sm:text-sm font-semibold text-slate-800"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                    <span className="flex items-center gap-1">
-                      <Lightbulb className="w-3.5 h-3.5 text-amber-500" /> Chef&apos;s Secret Tip <span className="text-red-500">*</span>
-                    </span>
-                    {hasAttemptedSubmit && !isTipsValid && (
-                      <span className="text-[10px] text-red-600 font-semibold">Maslahat kiritilishi shart</span>
-                    )}
-                  </label>
-                  <input
-                    type="text"
-                    value={tips}
-                    onChange={(e) => setTips(e.target.value)}
-                    placeholder="e.g. Grate your own cheese for the smoothest melt!"
-                    className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-medium text-slate-800 ${
-                      hasAttemptedSubmit && !isTipsValid
-                        ? "border-red-400 bg-red-50/30"
-                        : "border-amber-200 bg-warm-50/50"
-                    } focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500`}
-                    required
+                    className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-slate-50 text-xs font-bold min-h-[44px]"
                   />
                 </div>
               </div>
 
+              {/* Chef's Secret Tip */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+                  <Lightbulb className="w-3.5 h-3.5 text-amber-600" /> Chef&apos;s Secret Tip / Advice
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Always grate fresh parmesan rather than pre-shredded for silky melt!"
+                  value={tips}
+                  onChange={(e) => setTips(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-amber-200 bg-amber-50/30 text-xs font-medium min-h-[44px]"
+                />
+              </div>
+
               {/* Dietary Tags */}
-              <div className="pt-1">
-                <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1">
-                  <Tag className="w-3.5 h-3.5 text-amber-600" /> Dietary & Lifestyle Tags (Teglar)
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Dietary &amp; Lifestyle Tags
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {DIETARY_OPTIONS.map((tag) => {
                     const isSelected = dietary.includes(tag);
                     return (
                       <button
-                        key={tag}
                         type="button"
-                        onClick={() => toggleDietaryTag(tag)}
-                        className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-all ${
+                        key={tag}
+                        onClick={() => handleToggleDietary(tag)}
+                        className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-all ${
                           isSelected
-                            ? "bg-terracotta-500 text-white shadow-xs"
-                            : "bg-amber-100/60 text-amber-900 hover:bg-amber-200/60"
+                            ? "bg-amber-100 text-amber-900 border border-amber-300 font-bold"
+                            : "bg-slate-50 text-slate-600 hover:bg-amber-50 border border-slate-200"
                         }`}
                       >
-                        {isSelected && <Check className="w-3 h-3 inline mr-1" />}
+                        {isSelected && "✓ "}
                         {tag}
                       </button>
                     );
@@ -604,122 +507,79 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
             </div>
           )}
 
-          {/* TAB 2: PHOTO UPLOAD & PRESETS */}
+          {/* TAB 2: PHOTO PICKER & UPLOAD */}
           {activeTab === "photo" && (
-            <div className="space-y-4 animate-pop">
-              <div className="flex gap-2 border-b border-amber-100 pb-3">
-                <button
-                  type="button"
-                  onClick={() => setPhotoSourceType("preset")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    photoSourceType === "preset"
-                      ? "bg-amber-900 text-white"
-                      : "bg-amber-100/70 text-amber-900 hover:bg-amber-200"
-                  }`}
-                >
-                  Cute Presets
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPhotoSourceType("upload")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    photoSourceType === "upload"
-                      ? "bg-amber-900 text-white"
-                      : "bg-amber-100/70 text-amber-900 hover:bg-amber-200"
-                  }`}
-                >
-                  Upload Your Photo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPhotoSourceType("url")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    photoSourceType === "url"
-                      ? "bg-amber-900 text-white"
-                      : "bg-amber-100/70 text-amber-900 hover:bg-amber-200"
-                  }`}
-                >
-                  Image URL
-                </button>
+            <div className="space-y-4 animate-fade-in">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-bold text-slate-700">
+                  Recipe Cover Photo <span className="text-red-500">*</span>
+                </label>
+
+                {/* Sub-modes */}
+                <div className="flex p-0.5 bg-slate-100 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setPhotoTabMode("preset")}
+                    className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-colors ${
+                      photoTabMode === "preset"
+                        ? "bg-white text-slate-800 shadow-xs"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Curated Presets
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoTabMode("upload")}
+                    className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-colors ${
+                      photoTabMode === "upload"
+                        ? "bg-white text-slate-800 shadow-xs"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Upload Photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoTabMode("url")}
+                    className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-colors ${
+                      photoTabMode === "url"
+                        ? "bg-white text-slate-800 shadow-xs"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Image URL
+                  </button>
+                </div>
               </div>
 
               {/* Photo Preview Card */}
-              <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-warm-50/70 border border-amber-100">
-                <div className="relative w-36 h-36 rounded-2xl overflow-hidden shadow-md bg-amber-100 flex-shrink-0 group">
-                  <img
-                    src={photo || PRESET_PHOTOS[0].url}
-                    alt="Recipe preview"
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      e.target.src = PRESET_PHOTOS[0].url;
-                    }}
-                  />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-bold">
-                    Tanlangan rasm
-                  </div>
-                </div>
-                <div className="space-y-1.5 text-center sm:text-left">
-                  <h4 className="font-serif text-base sm:text-lg font-bold text-slate-800">
-                    Recipe Cover Photo <span className="text-red-500">*</span>
-                  </h4>
-                  <p className="text-xs text-slate-600 max-w-sm">
-                    A vibrant photo makes your recipe irresistible! Upload your own creation or pick from the gallery below.
-                  </p>
-                  {photoSourceType === "upload" && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={isUploading}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 text-white text-xs font-bold transition-all shadow-sm"
-                    >
-                      <Upload className="w-4 h-4" />
-                      {isUploading ? "Processing..." : "Select Image from Phone/PC"}
-                    </button>
-                  )}
+              <div className="relative h-44 sm:h-52 w-full rounded-2xl overflow-hidden bg-amber-100 border border-amber-200 shadow-inner">
+                <img
+                  src={photo || PRESET_PHOTOS[0].url}
+                  alt="Selected Preview"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-xs text-white text-[10px] font-bold">
+                  Active Cover Preview
                 </div>
               </div>
 
-              {/* Upload view */}
-              {photoSourceType === "upload" && (
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-amber-300 hover:border-terracotta-400 rounded-3xl p-6 sm:p-8 text-center bg-amber-50/30 hover:bg-amber-50/60 cursor-pointer transition-all"
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                  <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 mx-auto flex items-center justify-center mb-2">
-                    <Upload className="w-6 h-6" />
-                  </div>
-                  <h5 className="font-bold text-slate-800 text-sm">
-                    Click to upload or drag & drop photo
-                  </h5>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Supports JPG, PNG, WEBP from phone camera or gallery
-                  </p>
-                </div>
-              )}
-
-              {/* Preset Gallery */}
-              {photoSourceType === "preset" && (
-                <div>
-                  <h5 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5">
-                    Choose from Curated Photos
-                  </h5>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                    {PRESET_PHOTOS.map((preset) => (
-                      <button
-                        key={preset.name}
-                        type="button"
+              {/* Mode: Preset gallery */}
+              {photoTabMode === "preset" && (
+                <div className="space-y-2">
+                  <span className="text-[11px] font-bold text-slate-500">
+                    Choose from Curated Photos:
+                  </span>
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                    {PRESET_PHOTOS.map((preset, idx) => (
+                      <div
+                        key={idx}
                         onClick={() => setPhoto(preset.url)}
-                        className={`group relative rounded-2xl overflow-hidden border-2 transition-all aspect-square ${
+                        className={`relative h-16 rounded-xl overflow-hidden cursor-pointer border-2 transition-transform active:scale-95 ${
                           photo === preset.url
-                            ? "border-terracotta-500 ring-2 ring-terracotta-400 scale-105"
-                            : "border-transparent hover:border-amber-300 hover:scale-102"
+                            ? "border-terracotta-500 ring-2 ring-terracotta-500/30 scale-100"
+                            : "border-transparent opacity-80 hover:opacity-100"
                         }`}
                       >
                         <img
@@ -727,34 +587,52 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
                           alt={preset.name}
                           className="w-full h-full object-cover"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent flex items-end p-2">
-                          <span className="text-[10px] sm:text-[11px] font-bold text-white leading-tight truncate">
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent flex items-end p-1">
+                          <span className="text-[9px] text-white font-bold truncate">
                             {preset.name}
                           </span>
                         </div>
-                        {photo === preset.url && (
-                          <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-terracotta-500 text-white flex items-center justify-center">
-                            <Check className="w-3 h-3 stroke-[3]" />
-                          </div>
-                        )}
-                      </button>
+                      </div>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* URL view */}
-              {photoSourceType === "url" && (
+              {/* Mode: Upload Custom */}
+              {photoTabMode === "upload" && (
+                <div className="p-6 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/40 text-center space-y-2">
+                  <UploadCloud className="w-8 h-8 text-amber-700 mx-auto" />
+                  <p className="text-xs font-bold text-slate-700">
+                    Upload an Image from your Device
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Supports JPG, PNG, WebP (automatically compressed and saved)
+                  </p>
+                  <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 text-white text-xs font-bold cursor-pointer transition-colors shadow-xs">
+                    <span>{isUploadingPhoto ? "Processing..." : "Select File"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileUpload}
+                      className="hidden"
+                      disabled={isUploadingPhoto}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* Mode: Image URL */}
+              {photoTabMode === "url" && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Direct Image URL <span className="text-red-500">*</span>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Direct Image URL
                   </label>
                   <input
                     type="url"
+                    placeholder="https://images.unsplash.com/..."
                     value={photo}
                     onChange={(e) => setPhoto(e.target.value)}
-                    placeholder="https://images.unsplash.com/..."
-                    className="w-full px-4 py-2.5 rounded-xl border border-amber-200 bg-warm-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm font-medium text-slate-800"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-amber-200 bg-slate-50 text-xs font-medium min-h-[44px]"
                   />
                 </div>
               )}
@@ -763,220 +641,201 @@ const RecipeModal = ({ isOpen, onClose, onSave, recipeToEdit = null }) => {
 
           {/* TAB 3: INGREDIENTS */}
           {activeTab === "ingredients" && (
-            <div className="space-y-4 animate-pop">
+            <div className="space-y-3 animate-fade-in">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="font-serif text-base sm:text-lg font-bold text-slate-800">
-                    Ingredients List (Masalliqlar) <span className="text-red-500">*</span>
+                  <h4 className="text-xs font-bold text-slate-700">
+                    Ingredients List <span className="text-red-500">*</span>
                   </h4>
-                  <p className="text-xs text-slate-500">
-                    Har bir qatorni to&apos;liq yozing (e.g. &ldquo;2 cups all-purpose flour&rdquo;)
+                  <p className="text-[11px] text-slate-500">
+                    Enter full quantities (e.g. &ldquo;2 cups all-purpose flour&rdquo; or &ldquo;3 cloves garlic, minced&rdquo;)
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleAddIngredient}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition-colors"
+                  className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold flex items-center gap-1 transition-colors min-h-[36px]"
                 >
-                  <Plus className="w-4 h-4" /> Add Item
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Item</span>
                 </button>
               </div>
 
-              {hasAttemptedSubmit && !isIngredientsTabValid && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0 text-red-500" />
-                  <span>
-                    Barcha masalliq qatorlari to&apos;ldirilishi shart. Bo&apos;sh qatorlarni to&apos;ldiring yoki o&apos;chirib tashlang.
-                  </span>
-                </div>
-              )}
-
-              <div className="space-y-2.5">
-                {ingredients.map((ingredient, index) => {
-                  const isItemBlank = hasAttemptedSubmit && ingredient.trim().length === 0;
-                  return (
-                    <div key={index} className="flex items-center gap-2">
-                      <span className="w-6 text-center text-xs font-bold text-amber-800/70 flex-shrink-0">
-                        {index + 1}.
-                      </span>
-                      <input
-                        type="text"
-                        value={ingredient}
-                        onChange={(e) => handleUpdateIngredient(index, e.target.value)}
-                        placeholder={`Ingredient ${index + 1} (e.g. 2 tbsp extra virgin olive oil)`}
-                        className={`flex-1 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm text-slate-800 ${
-                          isItemBlank
-                            ? "border-red-400 bg-red-50/30 focus:ring-red-400"
-                            : "border-amber-200 bg-warm-50/50 focus:bg-white focus:ring-2 focus:ring-amber-500"
-                        } focus:outline-none`}
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveIngredient(index)}
-                        className="p-2 text-slate-400 hover:text-red-500 rounded-xl hover:bg-red-50 transition-colors flex-shrink-0"
-                        title="Remove ingredient"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  );
-                })}
+              <div className="space-y-2">
+                {ingredients.map((ing, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <span className="w-6 text-center text-xs font-bold text-slate-400">
+                      {idx + 1}.
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="e.g. 2 cups heavy whipping cream"
+                      value={ing}
+                      onChange={(e) => handleIngredientChange(idx, e.target.value)}
+                      className="flex-1 px-3.5 py-2 rounded-xl border border-amber-200 bg-slate-50 focus:bg-white text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 min-h-[42px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveIngredient(idx)}
+                      className="p-2 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center"
+                      title="Remove item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
               </div>
 
               <button
                 type="button"
                 onClick={handleAddIngredient}
-                className="w-full py-2.5 rounded-2xl border-2 border-dashed border-amber-200 hover:border-amber-300 text-amber-800 text-xs font-bold flex items-center justify-center gap-2 hover:bg-amber-50/50 transition-colors"
+                className="w-full py-2 rounded-xl border border-dashed border-amber-300 text-amber-800 hover:bg-amber-50/80 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors min-h-[40px]"
               >
-                <Plus className="w-4 h-4" /> Add Another Ingredient (+ Masalliq)
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Add Another Ingredient</span>
               </button>
             </div>
           )}
 
-          {/* TAB 4: STEP-BY-STEP INSTRUCTIONS */}
+          {/* TAB 4: COOKING STEPS */}
           {activeTab === "steps" && (
-            <div className="space-y-4 animate-pop">
+            <div className="space-y-4 animate-fade-in">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="font-serif text-base sm:text-lg font-bold text-slate-800">
-                    Cooking Steps (Pishirish qadamlari) <span className="text-red-500">*</span>
+                  <h4 className="text-xs font-bold text-slate-700">
+                    Step-by-Step Instructions <span className="text-red-500">*</span>
                   </h4>
-                  <p className="text-xs text-slate-500">
-                    Barcha qadamlarning ko&apos;rsatmasini to&apos;liq yozing
+                  <p className="text-[11px] text-slate-500">
+                    Break down preparation into clear steps and add timer minutes
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleAddStep}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition-colors"
+                  className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold flex items-center gap-1 transition-colors min-h-[36px]"
                 >
-                  <Plus className="w-4 h-4" /> Add Step
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Step</span>
                 </button>
               </div>
 
-              {hasAttemptedSubmit && !isStepsTabValid && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0 text-red-500" />
-                  <span>
-                    Barcha qadamlarga ko&apos;rsatma yozilishi shart. Bo&apos;sh qadamlarni to&apos;ldiring yoki o&apos;chiring.
-                  </span>
-                </div>
-              )}
-
-              <div className="space-y-3 sm:space-y-4">
-                {steps.map((step, index) => {
-                  const isStepBlank = hasAttemptedSubmit && (!step.instruction || step.instruction.trim().length === 0);
-                  return (
-                    <div
-                      key={index}
-                      className={`p-3.5 sm:p-4 rounded-2xl border ${
-                        isStepBlank ? "border-red-300 bg-red-50/20" : "border-amber-100 bg-warm-50/60"
-                      } space-y-2.5 relative group`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-1 min-w-0">
-                          <span className="w-6 h-6 rounded-full bg-terracotta-500 text-white text-xs font-bold flex items-center justify-center flex-shrink-0">
-                            {index + 1}
-                          </span>
-                          <input
-                            type="text"
-                            value={step.title || ""}
-                            onChange={(e) => handleUpdateStep(index, "title", e.target.value)}
-                            placeholder={`Step ${index + 1} Title (e.g. Sauté Aromatics)`}
-                            className="font-bold text-xs sm:text-sm bg-transparent border-b border-transparent focus:border-amber-400 focus:outline-none px-1 text-slate-800 flex-1 truncate"
-                          />
+              <div className="space-y-3">
+                {steps.map((step, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3.5 rounded-2xl bg-slate-50 border border-amber-200/80 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-1">
+                        <div className="w-6 h-6 rounded-lg bg-amber-200 text-amber-900 font-bold text-xs flex items-center justify-center flex-shrink-0">
+                          {idx + 1}
                         </div>
-
-                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                          <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-xl border border-amber-200 text-xs font-medium text-slate-700">
-                            <Clock className="w-3.5 h-3.5 text-amber-600" />
-                            <input
-                              type="number"
-                              min="0"
-                              max="180"
-                              value={step.timerMinutes || 0}
-                              onChange={(e) =>
-                                handleUpdateStep(index, "timerMinutes", parseInt(e.target.value) || 0)
-                              }
-                              className="w-8 sm:w-10 bg-transparent text-center focus:outline-none font-bold"
-                            />
-                            <span>min</span>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveStep(index)}
-                            className="p-1 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors"
-                            title="Remove Step"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        <input
+                          type="text"
+                          placeholder={`Step ${idx + 1} Title (e.g. Sauté Aromatics)`}
+                          value={step.title}
+                          onChange={(e) =>
+                            handleStepChange(idx, "title", e.target.value)
+                          }
+                          className="flex-1 px-3 py-1.5 rounded-lg border border-amber-200 bg-white text-xs font-bold min-h-[36px]"
+                        />
                       </div>
 
-                      <textarea
-                        value={step.instruction || ""}
-                        onChange={(e) => handleUpdateStep(index, "instruction", e.target.value)}
-                        placeholder="Describe what to do in this cooking step in detail..."
-                        rows={2}
-                        className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm text-slate-800 ${
-                          isStepBlank
-                            ? "border-red-400 bg-white focus:ring-red-400"
-                            : "border-amber-200 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-                        }`}
-                        required
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-amber-200 text-xs">
+                          <Clock className="w-3 h-3 text-slate-400" />
+                          <input
+                            type="number"
+                            min="0"
+                            max="360"
+                            placeholder="0"
+                            value={step.timerMinutes || ""}
+                            onChange={(e) =>
+                              handleStepChange(
+                                idx,
+                                "timerMinutes",
+                                Math.max(0, parseInt(e.target.value) || 0)
+                              )
+                            }
+                            className="w-10 text-center font-bold text-xs bg-transparent focus:outline-hidden"
+                          />
+                          <span className="text-[10px] text-slate-400">min</span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveStep(idx)}
+                          className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors"
+                          title="Remove Step"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                  );
-                })}
+
+                    <textarea
+                      rows={2}
+                      placeholder="Describe what to do in this cooking step..."
+                      value={step.instruction}
+                      onChange={(e) =>
+                        handleStepChange(idx, "instruction", e.target.value)
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-white text-xs focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 leading-relaxed"
+                    />
+                  </div>
+                ))}
               </div>
 
               <button
                 type="button"
                 onClick={handleAddStep}
-                className="w-full py-2.5 rounded-2xl border-2 border-dashed border-amber-200 hover:border-amber-300 text-amber-800 text-xs font-bold flex items-center justify-center gap-2 hover:bg-amber-50/50 transition-colors"
+                className="w-full py-2 rounded-xl border border-dashed border-amber-300 text-amber-800 hover:bg-amber-50/80 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors min-h-[40px]"
               >
-                <Plus className="w-4 h-4" /> Add Next Step (+ Qadam qo&apos;shish)
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Add Next Step</span>
               </button>
             </div>
           )}
+        </form>
 
-          {/* Sticky/Fixed Footer Actions */}
-          <div className="flex items-center justify-between pt-3 border-t border-amber-100 flex-shrink-0">
-            <div className="text-[11px] sm:text-xs text-slate-500 font-medium hidden sm:block">
-              {activeTab === "details" && "Next: Select cover photo"}
-              {activeTab === "photo" && "Next: Add ingredients"}
-              {activeTab === "ingredients" && "Next: Write step instructions"}
-              {activeTab === "steps" && (isFormFullyComplete ? "Ready to save!" : "Complete all fields")}
-            </div>
+        {/* Modal Footer */}
+        <div className="p-4 sm:p-5 border-t border-amber-100 bg-gradient-to-r from-warm-50 to-amber-50/50 flex items-center justify-between flex-shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 text-xs font-bold transition-colors min-h-[44px]"
+          >
+            Cancel
+          </button>
 
-            <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto justify-end">
+          <div className="flex items-center gap-2">
+            {activeTab !== "steps" ? (
               <button
                 type="button"
-                onClick={onClose}
-                className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-slate-600 hover:text-slate-800 text-xs sm:text-sm font-semibold hover:bg-slate-100 transition-colors"
+                onClick={() => {
+                  if (activeTab === "basic") setActiveTab("photo");
+                  else if (activeTab === "photo") setActiveTab("ingredients");
+                  else if (activeTab === "ingredients") setActiveTab("steps");
+                }}
+                className="px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition-colors min-h-[44px]"
               >
-                Cancel
+                Next Section →
               </button>
-              <button
-                type="submit"
-                className={`flex-1 sm:flex-none px-5 sm:px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 ${
-                  isFormFullyComplete
-                    ? "bg-gradient-to-r from-terracotta-500 to-terracotta-600 hover:from-terracotta-600 hover:to-terracotta-700 text-white hover:shadow-lg"
-                    : "bg-amber-600 text-white hover:bg-amber-700"
-                }`}
-              >
-                <ChefHat className="w-4 h-4" />
-                {recipeToEdit ? "Save Changes" : "Create Recipe"}
-              </button>
-            </div>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={handleSubmit}
+              className="px-5 py-2.5 rounded-xl bg-terracotta-500 hover:bg-terracotta-600 active:scale-95 text-white text-xs font-bold shadow-md shadow-terracotta-600/25 transition-all flex items-center gap-1.5 min-h-[44px]"
+            >
+              <Check className="w-4 h-4" />
+              <span>{recipeToEdit ? "Save Changes" : "Create Recipe"}</span>
+            </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );
 };
 
 export default RecipeModal;
-
